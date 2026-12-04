@@ -14,7 +14,7 @@ use plonky2_u32::gadgets::multiple_comparison::list_le_circuit;
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use crate::{
     backends::plonky2::{
@@ -1459,7 +1459,7 @@ fn make_statement_from_template_circuit(
 /// - Verify that the custom predicate is satisfied with the given statements
 /// - Build the output statement
 /// - Build the expected operation type
-fn make_custom_statement_circuit(
+pub(crate) fn make_custom_statement_circuit(
     params: &Params,
     builder: &mut CircuitBuilder,
     custom_predicate: &CustomPredicateEntryTarget,
@@ -1523,7 +1523,7 @@ fn make_custom_statement_circuit(
 }
 
 /// Replace the blank verifier_data_hash slots in intro predicates by `vd_hash`
-fn normalize_statement_circuit(
+pub(crate) fn normalize_statement_circuit(
     params: &Params,
     builder: &mut CircuitBuilder,
     raw_st: &StatementTarget,
