@@ -4,7 +4,7 @@
 
 use std::{fmt, iter};
 
-use itertools::zip_eq;
+use itertools::{zip_eq, Itertools};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -39,6 +39,7 @@ pub struct MockMainPod {
     params: Params,
     vd_set: VDSet,
     input_pods: Vec<Box<dyn Pod>>,
+    extend_pod0_pub_statements: bool,
     statements_is_pub: Vec<bool>,
     statements: Vec<Statement>,
     /// Universal operations only; imports are verified from `open_input_statements`.
@@ -128,6 +129,7 @@ struct Data {
     open_input_statements: Vec<InputPodOpenStatement>,
     signatures: Vec<SignedBy>,
     input_pods: Vec<(usize, Params, VDSet, serde_json::Value)>,
+    extend_pod0_pub_statements: bool,
 }
 
 impl MockMainPod {
@@ -155,8 +157,13 @@ impl MockMainPod {
         let operations =
             process_statements_operations(params, &statements, &aux_list, &partitioned)?;
 
-        let (pub_sts_mt, _, pub_sts) =
-            process_public_statements(params, &inputs, &statements_is_pub, &statements)?;
+        let (pub_sts_mt, _, pub_sts) = process_public_statements(
+            params,
+            inputs.extend_pod0_pub_statements,
+            &inputs.pods,
+            &statements_is_pub,
+            &statements,
+        )?;
 
         let pad_pod = MockEmptyPod::new_boxed(params, inputs.vd_set.clone());
         let input_pods: Vec<Box<dyn Pod>> = inputs
@@ -170,6 +177,7 @@ impl MockMainPod {
             params: params.clone(),
             vd_set: inputs.vd_set,
             input_pods,
+            extend_pod0_pub_statements: inputs.extend_pod0_pub_statements,
             public_statements: pub_sts,
             public_statements_mt: pub_sts_mt,
             statements_is_pub,
@@ -320,6 +328,26 @@ impl Pod for MockMainPod {
                 return Err(Error::statement_not_check());
             }
         }
+
+        // Recompute public statements and compare with the pod stored ones.
+        let input_pods: Vec<&dyn Pod> = self.input_pods.iter().map(|p| p.as_ref()).collect_vec();
+        let (pub_sts_mt, _, pub_sts) = process_public_statements(
+            &self.params,
+            self.extend_pod0_pub_statements,
+            &input_pods,
+            &self.statements_is_pub,
+            &self.statements,
+        )?;
+        if pub_sts != self.public_statements {
+            return Err(Error::custom(
+                "Public statements don't match verified statements",
+            ));
+        }
+        if pub_sts_mt != self.public_statements_mt {
+            return Err(Error::custom(
+                "Public statements array don't match verified statements array",
+            ));
+        }
         Ok(())
     }
 
@@ -378,6 +406,7 @@ impl Pod for MockMainPod {
             open_input_statements: self.open_input_statements.clone(),
             signatures: self.signatures.clone(),
             input_pods,
+            extend_pod0_pub_statements: self.extend_pod0_pub_statements,
         })
         .expect("serialization to json")
     }
@@ -396,6 +425,7 @@ impl Pod for MockMainPod {
             open_input_statements,
             signatures,
             input_pods,
+            extend_pod0_pub_statements,
         } = serde_json::from_value(data)?;
         let input_pods = input_pods
             .into_iter()
@@ -405,6 +435,7 @@ impl Pod for MockMainPod {
             params,
             vd_set,
             input_pods,
+            extend_pod0_pub_statements,
             public_statements,
             public_statements_mt,
             operations,
