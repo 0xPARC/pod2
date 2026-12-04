@@ -20,7 +20,6 @@ use crate::{
         emptypod::EmptyPod,
         error::{Error, Result},
         hash_common_data,
-        mock::emptypod::MockEmptyPod,
         primitives::{
             ec::{
                 curve::Point as PublicKey,
@@ -548,9 +547,9 @@ impl MainPodProver for Prover {
         // Pad input recursive pods with empty pods if necessary
         let empty_pod = if inputs.pods.len() == params.max_input_pods {
             // We don't need padding so we skip creating an EmptyPod
-            MockEmptyPod::new_boxed(params, inputs.vd_set.clone())
+            None
         } else {
-            EmptyPod::new_boxed(inputs.vd_set.clone())
+            Some(EmptyPod::new_boxed(inputs.vd_set.clone()))
         };
         for pod in inputs.pods {
             assert!(pod.statements_root() != EMPTY_MT_ROOT);
@@ -560,7 +559,9 @@ impl MainPodProver for Prover {
                 .pods
                 .iter()
                 .copied()
-                .chain(iter::repeat(&*empty_pod))
+                .chain(iter::repeat_with(|| {
+                    empty_pod.as_deref().expect("padding requires an EmptyPod")
+                }))
                 .take(params.max_input_pods)
                 .collect_vec(),
             ..inputs

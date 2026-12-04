@@ -43,11 +43,9 @@ pub fn deserialize_pod(
 #[cfg(feature = "backend_plonky2")]
 mod backend {
     use super::*;
-    use crate::backends::plonky2::{
-        emptypod::EmptyPod,
-        mainpod::MainPod,
-        mock::{emptypod::MockEmptyPod, mainpod::MockMainPod},
-    };
+    #[cfg(any(test, feature = "mock"))]
+    use crate::backends::plonky2::mock::{emptypod::MockEmptyPod, mainpod::MockMainPod};
+    use crate::backends::plonky2::{emptypod::EmptyPod, mainpod::MainPod};
 
     pub(super) fn deserializers_default() -> Mutex<HashMap<usize, DeserializeFn>> {
         fn deserialize_data<P: Pod>(
@@ -61,11 +59,14 @@ mod backend {
         let mut map: HashMap<usize, DeserializeFn> = HashMap::new();
         map.insert(PodType::Empty as usize, deserialize_data::<EmptyPod>);
         map.insert(PodType::Main as usize, deserialize_data::<MainPod>);
-        map.insert(
-            PodType::MockEmpty as usize,
-            deserialize_data::<MockEmptyPod>,
-        );
-        map.insert(PodType::MockMain as usize, deserialize_data::<MockMainPod>);
+        #[cfg(any(test, feature = "mock"))]
+        {
+            map.insert(
+                PodType::MockEmpty as usize,
+                deserialize_data::<MockEmptyPod>,
+            );
+            map.insert(PodType::MockMain as usize, deserialize_data::<MockMainPod>);
+        }
         Mutex::new(map)
     }
 }
