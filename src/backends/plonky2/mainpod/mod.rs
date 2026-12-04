@@ -46,26 +46,27 @@ use crate::{
     timed,
 };
 
-pub fn process_public_statements(
+pub fn process_public_statements<'a>(
     params: &Params,
-    inputs: &MainPodInputs,
+    extend_pod0_pub_statements: bool,
+    input_pods: &'a [&'a dyn Pod],
     statements_is_pub: &[bool],
     statements: &[Statement],
 ) -> Result<(Array, Vec<MerkleTreeStateTransitionProof>, Vec<Statement>)> {
     // Build the public statements tree
-    let (init_sts, init_sts_mt): (Vec<Statement>, Array) = if inputs.extend_pod0_pub_statements {
-        if !inputs.pods[0].is_main() {
+    let (init_sts, init_sts_mt): (Vec<Statement>, Array) = if extend_pod0_pub_statements {
+        if !input_pods[0].is_main() {
             return Err(Error::custom(
                 "inherit public statements not allowed with intro pod",
             ));
         }
         (
-            inputs.pods[0]
+            input_pods[0]
                 .pub_statements()
                 .iter()
                 .map(|st| st.clone().into())
                 .collect(),
-            inputs.pods[0].pub_raw_statements_mt(),
+            input_pods[0].pub_raw_statements_mt(),
         )
     } else {
         (Vec::new(), Array::new(Vec::new()))
@@ -623,8 +624,13 @@ impl MainPodProver for Prover {
         let operations =
             process_statements_operations(params, &statements, &aux_list, &partitioned)?;
 
-        let (pub_sts_mt, sts_mt_proofs, pub_sts) =
-            process_public_statements(params, &inputs, &statements_is_pub, &statements)?;
+        let (pub_sts_mt, sts_mt_proofs, pub_sts) = process_public_statements(
+            params,
+            inputs.extend_pod0_pub_statements,
+            &inputs.pods,
+            &statements_is_pub,
+            &statements,
+        )?;
 
         let common_hash: String = cache_get_rec_main_pod_common_hash(params).clone();
         let proofs = inputs

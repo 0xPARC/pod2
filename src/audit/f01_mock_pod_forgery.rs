@@ -69,9 +69,9 @@ fn poc_mock_pod_forgery_via_deserialization() {
 
     let ser2: SerializedMainPod = serde_json::from_value(json).unwrap();
     let pod2 = frontend::MainPod::try_from(ser2).unwrap();
-    pod2.pod.verify().expect("forged mock pod verifies");
     assert!(pod2.public_statements.contains(&Statement::Equal(
         ValueRef::Literal(Value::from(1)),
         ValueRef::Literal(Value::from(2))
     )));
+    assert!(pod2.pod.verify().is_err());
 }
