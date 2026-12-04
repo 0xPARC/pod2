@@ -38,6 +38,8 @@ jobs:
       run: cargo build --locked --features time
     - name: Build db_rocksdb
       run: cargo build --locked --features db_rocksdb
+    - name: Build mock
+      run: cargo build --locked --features mock
     - name: Build disk_cache
       run: cargo build --locked --no-default-features --features backend_plonky2,zk,disk_cache
 

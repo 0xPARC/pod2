@@ -3,6 +3,7 @@ pub mod circuits;
 pub mod emptypod;
 mod error;
 pub mod mainpod;
+#[cfg(any(test, feature = "mock"))]
 pub mod mock;
 pub mod primitives;
 pub mod recursion;
