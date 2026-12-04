@@ -74,7 +74,7 @@ mod tests {
         middleware::{
             self,
             containers::{Array, Dictionary, Set},
-            Params, Signer as _, Value, DEFAULT_VD_LIST,
+            register_mock_deserializers, Params, Signer as _, Value, DEFAULT_VD_LIST,
         },
     };
 
@@ -222,6 +222,7 @@ mod tests {
 
     #[test]
     fn test_mock_main_pod_serialization() -> Result<()> {
+        register_mock_deserializers();
         let kyc_pod = build_mock_zukyc_pod()?;
         let serialized = serde_json::to_string_pretty(&kyc_pod).unwrap();
         println!("serialized: {}", serialized);

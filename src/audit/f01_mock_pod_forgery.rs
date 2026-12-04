@@ -37,7 +37,8 @@ use crate::{
     },
     frontend::{self, MainPodBuilder, SerializedMainPod},
     middleware::{
-        NativePredicate, Params, Predicate, Statement, StatementArg, VDSet, Value, ValueRef,
+        register_mock_deserializers, NativePredicate, Params, Predicate, Statement, StatementArg,
+        VDSet, Value, ValueRef,
     },
 };
 
@@ -45,6 +46,7 @@ use crate::{
 /// `MainPod::try_from` and `verify()`.
 #[test]
 fn poc_mock_pod_forgery_via_deserialization() {
+    register_mock_deserializers();
     let params = Params {
         max_input_pods: 0,
         max_open_input_statement_ops: 0,

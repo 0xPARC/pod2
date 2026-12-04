@@ -95,7 +95,7 @@ milp = ["dep:good_lp"]
 mimalloc = []
 jemalloc = []
 # Enable support for mock pod
-mock = []
+mock = ["backend_plonky2"]
 
 # Uncomment in order to enable debug information in the release builds.  This allows getting panic backtraces with a performance similar to regular release.
 # [profile.release]

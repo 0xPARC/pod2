@@ -27,20 +27,20 @@
 //! cargo test --release --lib audit::
 //! ```
 //!
-//! | #   | Severity   | File                                    | Title                                                                  |
-//! |-----|------------|-----------------------------------------|------------------------------------------------------------------------|
-//! | 1   | High       | [`f01_mock_pod_forgery`]                | Mock pods are accepted by the default deserializer and verify with arbitrary public statements |
-//! | 2   | Medium     | [`f02_verifier_data_not_bound`]         | Native `MainPod::verify` checks vd-set membership of attacker-supplied verifier data |
-//! | 3   | Medium     | [`f03_module_names_unauthenticated`]    | `use module 0x<hash>` doesn't authenticate predicate names or record layout |
-//! | 4   | Medium     | [`f04_deserialization_dos`]             | DoS from untrusted serialized pods (params-driven circuit build, panics) |
-//! | 5   | Low–Medium | [`f05_int_ops_missing_type_check`]      | Sum, Product and Max circuits don't check that operands are Ints        |
-//! | 6   | Low–Medium | [`f06_statement_reencoding`]            | Public statements can be re-encoded without changing their hash        |
-//! | 7   | Low        | [`f07_wildcard_predicate_arity`]        | Wildcard-predicate templates skip the arity check; intro pods can inject `None(args…)` |
-//! | 8   | Low        | [`f08_pretty_print_injection`]          | The pretty-printer doesn't escape anchored keys, so printed podlang can differ from the batch |
-//! | 9   | Low        | [`f09_native_arith_overflow`]           | Native Sum and Product wrap on overflow in release builds              |
-//! | 10  | Low        | [`f10_native_panics`]                   | Native panics: merkle underflow, wildcard index, oversized batch       |
-//! | 11  | Info       | [`f11_informational`]                   | Informational notes (no PoC)                                           |
-//! | –   | Evidence   | [`evidence_split_equivalence`]          | Property test supporting "the predicate splitter is sound" (scenario 16) |
+//! | #   | Severity   | File                                    | Title                                                                  | Status |
+//! |-----|------------|-----------------------------------------|------------------------------------------------------------------------|---|
+//! | 1   | High       | [`f01_mock_pod_forgery`]                | Mock pods are accepted by the default deserializer and verify with arbitrary public statements | fixed |
+//! | 2   | Medium     | [`f02_verifier_data_not_bound`]         | Native `MainPod::verify` checks vd-set membership of attacker-supplied verifier data | - |
+//! | 3   | Medium     | [`f03_module_names_unauthenticated`]    | `use module 0x<hash>` doesn't authenticate predicate names or record layout | - |
+//! | 4   | Medium     | [`f04_deserialization_dos`]             | DoS from untrusted serialized pods (params-driven circuit build, panics) | - |
+//! | 5   | Low–Medium | [`f05_int_ops_missing_type_check`]      | Sum, Product and Max circuits don't check that operands are Ints        | - |
+//! | 6   | Low–Medium | [`f06_statement_reencoding`]            | Public statements can be re-encoded without changing their hash        | - |
+//! | 7   | Low        | [`f07_wildcard_predicate_arity`]        | Wildcard-predicate templates skip the arity check; intro pods can inject `None(args…)` | - |
+//! | 8   | Low        | [`f08_pretty_print_injection`]          | The pretty-printer doesn't escape anchored keys, so printed podlang can differ from the batch | - |
+//! | 9   | Low        | [`f09_native_arith_overflow`]           | Native Sum and Product wrap on overflow in release builds              | - |
+//! | 10  | Low        | [`f10_native_panics`]                   | Native panics: merkle underflow, wildcard index, oversized batch       | - |
+//! | 11  | Info       | [`f11_informational`]                   | Informational notes (no PoC)                                           | - |
+//! | –   | Evidence   | [`evidence_split_equivalence`]          | Property test supporting "the predicate splitter is sound" (scenario 16) | - |
 //!
 //! ## Reviewed and found sound
 //!

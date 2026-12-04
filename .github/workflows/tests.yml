@@ -66,8 +66,8 @@ jobs:
       #
       # The example steps below must use the same feature set, or pod2 gets
       # rebuilt between the steps.
-      run: cargo test --locked --release --features db_rocksdb,mimalloc
+      run: cargo test --locked --release --features db_rocksdb,mimalloc,mock
     - name: Run example 1
-      run: cargo run --locked --release --features db_rocksdb,mimalloc --example main_pod_points -- --mock
+      run: cargo run --locked --release --features db_rocksdb,mimalloc,mock --example main_pod_points -- --mock
     - name: Run example 2
-      run: cargo run --locked --release --features db_rocksdb,mimalloc --example signed_dict
+      run: cargo run --locked --release --features db_rocksdb,mimalloc,mock --example signed_dict

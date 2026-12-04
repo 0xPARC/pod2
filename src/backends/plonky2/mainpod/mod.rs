@@ -628,7 +628,7 @@ impl MainPodProver for Prover {
         let (pub_sts_mt, sts_mt_proofs, pub_sts) = process_public_statements(
             params,
             inputs.extend_pod0_pub_statements,
-            &inputs.pods,
+            inputs.pods,
             &statements_is_pub,
             &statements,
         )?;
