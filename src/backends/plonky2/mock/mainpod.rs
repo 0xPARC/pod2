@@ -160,7 +160,7 @@ impl MockMainPod {
         let (pub_sts_mt, _, pub_sts) = process_public_statements(
             params,
             inputs.extend_pod0_pub_statements,
-            &inputs.pods,
+            inputs.pods,
             &statements_is_pub,
             &statements,
         )?;
@@ -461,8 +461,7 @@ pub mod tests {
             zu_kyc_sign_dict_builders, MOCK_VD_SET,
         },
         frontend::{self},
-        middleware,
-        middleware::{Signer as _, Value},
+        middleware::{self, register_mock_deserializers, Signer as _, Value},
     };
 
     fn mock_pod_with_imported_statement() -> MockMainPod {
@@ -507,6 +506,7 @@ pub mod tests {
 
     #[test]
     fn imported_statement_and_local_operation_round_trip() {
+        register_mock_deserializers();
         use crate::backends::plonky2::mainpod::OperationArg;
 
         let pod = mock_pod_with_imported_statement();
@@ -541,6 +541,7 @@ pub mod tests {
 
     #[test]
     fn deserialized_mock_rejects_mismatched_publication_flags() {
+        register_mock_deserializers();
         let pod = mock_pod_with_imported_statement();
         for invalid_len in [pod.statements.len() - 1, pod.statements.len() + 1] {
             let mut data = pod.serialize_data();
