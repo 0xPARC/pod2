@@ -33,6 +33,24 @@
 //!   index (e.g. `m::#3`).
 //! - Reject batches with duplicate predicate names.
 //! - Document that module objects must come from a trusted source.
+//!
+//! # Edu's notes
+//!
+//! The purpose of the batch id is to cryptographically identify a set of custom predicates
+//! which can refer to themselves.  This purpose is well served with the current design.
+//!
+//! On the other hand, when writing podlang we need to refer to source code written somewhere
+//! else, and the issue here is that a source file is not well represented by the batch id of
+//! the batch defined in it, as shown by the issues in this finding:
+//! - A batch can be written with different names, and the id won't change, so using the id to
+//! pin the batch when referring it from podlang is not cryptographically sound, because we
+//! refer to predicates by name and not by batch_id.number
+//! - A podlang source file can define records, but the batch_id doesn't include them
+//!
+//! For this reason I think the best solution is to use a different mechanism to
+//! cryptographically identify a podlang module which inculdes batch definition, predicate
+//! names, records, and perhaps more things in the future.  We can just use a hash of the entire
+//! file for this, and name it the module hash (which will be different from the batch id).
 
 use std::{collections::HashMap, sync::Arc};
 

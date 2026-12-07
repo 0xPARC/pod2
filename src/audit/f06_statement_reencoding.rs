@@ -45,6 +45,7 @@ use crate::{
 /// PoC: re-encode a real proven `two_equal({}, 5, {})` as `two_equal(5)`; `verify()` still
 /// passes.
 #[test]
+#[should_panic(expected = "Invalid number of arguments in custom predicate")]
 fn poc_statement_arg_none_empty_literal_malleability() {
     let params = Params::default();
     let vd_set = &*crate::middleware::DEFAULT_VD_SET;

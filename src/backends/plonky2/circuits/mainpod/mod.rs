@@ -1175,6 +1175,9 @@ fn verify_sum_from_entries_circuit(
     // Select to avoid overflow.
     let summand1 = builder.select_value(op_code_ok, arg1_value, value_zero);
     let summand2 = builder.select_value(op_code_ok, arg2_value, value_zero);
+    // Range check
+    builder.assert_i64(summand1);
+    builder.assert_i64(summand2);
 
     let expected_sum = builder.i64_add(summand1, summand2);
 
@@ -1203,6 +1206,9 @@ fn verify_product_from_entries_circuit(
     // Select to avoid overflow.
     let factor1 = builder.select_value(op_code_ok, arg1_value, value_zero);
     let factor2 = builder.select_value(op_code_ok, arg2_value, value_zero);
+    // Range check
+    builder.assert_i64(factor1);
+    builder.assert_i64(factor2);
 
     let expected_product = builder.i64_mul(factor1, factor2);
 
@@ -1226,10 +1232,19 @@ fn verify_max_from_entries_circuit(
 
     let (arg_types_ok, [arg1_value, arg2_value, arg3_value]) = cache.first_n_args_as_values();
 
-    // Check that arg1_value is equal to one of the other two
+    let zero = ValueTarget::zero(builder);
+    let value1 = builder.select_value(op_code_ok, arg1_value, zero);
+    let value2 = builder.select_value(op_code_ok, arg2_value, zero);
+    let value3 = builder.select_value(op_code_ok, arg3_value, zero);
+    // Range check
+    builder.assert_i64(value1);
+    builder.assert_i64(value2);
+    builder.assert_i64(value3);
+
+    // Check that value3 is equal to one of the other two
     // values.
-    let arg3_eq_arg1 = builder.is_equal_slice(&arg3_value.elements, &arg1_value.elements);
-    let arg3_eq_arg2 = builder.is_equal_slice(&arg3_value.elements, &arg2_value.elements);
+    let arg3_eq_arg1 = builder.is_equal_slice(&value3.elements, &value1.elements);
+    let arg3_eq_arg2 = builder.is_equal_slice(&value3.elements, &value2.elements);
 
     let all_eq = builder.and(arg3_eq_arg1, arg3_eq_arg2);
     let not_all_eq = builder.not(all_eq);
@@ -1237,11 +1252,11 @@ fn verify_max_from_entries_circuit(
     let arg1_check = builder.or(arg3_eq_arg1, arg3_eq_arg2);
 
     // If it is not equal to any of the other two values, it must be greater than it.
-    let lower_bound = builder.select_value(arg3_eq_arg1, arg2_value, arg1_value);
+    let lower_bound = builder.select_value(arg3_eq_arg1, value2, value1);
 
     // Only check lower bound if not all args are equal.
     let lt_check_enabled = builder.and(not_all_eq, op_code_ok);
-    builder.assert_i64_less_if(lt_check_enabled, lower_bound, arg3_value);
+    builder.assert_i64_less_if(lt_check_enabled, lower_bound, value3);
 
     let st_ok = cache.output_statement_ok(builder, st, NativePredicate::Max);
 

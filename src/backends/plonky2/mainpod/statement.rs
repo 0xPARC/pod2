@@ -103,23 +103,29 @@ impl TryFrom<Statement> for middleware::Statement {
             Predicate::Custom(cpr) => {
                 let args: Vec<ValueRef> = proper_args
                     .into_iter()
-                    .filter_map(|arg| match arg {
-                        StatementArg::Literal(v) => Some(ValueRef::Literal(v)),
-                        StatementArg::Key(k) => Some(ValueRef::Key(k)),
-                        StatementArg::None => None,
+                    .take(cpr.arg_len())
+                    .map(|arg| match arg {
+                        StatementArg::Literal(v) => Ok(ValueRef::Literal(v)),
+                        StatementArg::Key(k) => Ok(ValueRef::Key(k)),
+                        StatementArg::None => Err(Error::custom(format!(
+                            "Invalid number of arguments in custom predicate"
+                        ))),
                     })
-                    .collect();
+                    .collect::<Result<_>>()?;
                 S::Custom(cpr, args)
             }
             Predicate::Intro(ir) => {
                 let args: Vec<ValueRef> = proper_args
                     .into_iter()
-                    .filter_map(|arg| match arg {
-                        SA::Literal(v) => Some(ValueRef::Literal(v)),
-                        SA::Key(k) => Some(ValueRef::Key(k)),
-                        SA::None => None,
+                    .take(ir.args_len)
+                    .map(|arg| match arg {
+                        SA::Literal(v) => Ok(ValueRef::Literal(v)),
+                        SA::Key(k) => Ok(ValueRef::Key(k)),
+                        StatementArg::None => Err(Error::custom(format!(
+                            "Invalid number of arguments in intro predicate"
+                        ))),
                     })
-                    .collect();
+                    .collect::<Result<_>>()?;
                 S::Intro(ir, args)
             }
             Predicate::BatchSelf(_) => {

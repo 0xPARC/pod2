@@ -42,7 +42,6 @@ use crate::{
     backends::plonky2::{
         circuits::mainpod::tests::{operation_verify, Aux},
         mainpod::{self, OperationArg, OperationAux},
-        Result,
     },
     middleware::{self, NativeOperation, OperationType, Params, RawValue, Statement},
 };
@@ -79,7 +78,8 @@ fn non_int_three() -> RawValue {
 
 /// PoC: `Max("hello", "hello", "hello")`. No operand checks at all when all args are equal.
 #[test]
-fn poc_max_accepts_string_operands() -> Result<()> {
+#[should_panic(expected = "was set twice with different values")]
+fn poc_max_accepts_string_operands() {
     let st = Statement::max("hello", "hello", "hello");
     let (a, b, c) = none3();
     assert!(!native_ok(
@@ -92,12 +92,14 @@ fn poc_max_accepts_string_operands() -> Result<()> {
         vec![Statement::None.into()],
         Aux::default(),
     )
+    .unwrap()
 }
 
 /// PoC: `Max(v, 0, 0)` with `v = [p-1, 0, 0, INT_TAG]`, a non-canonical "int" whose low limb
 /// isn't range-checked. The circuit accepts "max(v, 0) = 0".
 #[test]
-fn poc_max_accepts_noncanonical_low_limb() -> Result<()> {
+#[should_panic(expected = "Integer too large to fit in 1 many `BaseSumGate`s")]
+fn poc_max_accepts_noncanonical_low_limb() {
     let v = RawValue([
         GoldilocksField::NEG_ONE,
         GoldilocksField::ZERO,
@@ -116,11 +118,13 @@ fn poc_max_accepts_noncanonical_low_limb() -> Result<()> {
         vec![Statement::None.into()],
         Aux::default(),
     )
+    .unwrap()
 }
 
 /// PoC: `Sum(a, 4, 7)` where `a = [3, 0, 123, 456]` is not an Int.
 #[test]
-fn poc_sum_accepts_non_int_operand() -> Result<()> {
+#[should_panic(expected = "was set twice with different values")]
+fn poc_sum_accepts_non_int_operand() {
     let st = Statement::sum(non_int_three(), 4, 7);
     let (a, b, c) = none3();
     assert!(!native_ok(
@@ -133,11 +137,13 @@ fn poc_sum_accepts_non_int_operand() -> Result<()> {
         vec![Statement::None.into()],
         Aux::default(),
     )
+    .unwrap()
 }
 
 /// PoC: `Product(a, 2, 6)` where `a = [3, 0, 123, 456]` is not an Int.
 #[test]
-fn poc_product_accepts_non_int_operand() -> Result<()> {
+#[should_panic(expected = "was set twice with different values")]
+fn poc_product_accepts_non_int_operand() {
     let st = Statement::product(non_int_three(), 2, 6);
     let (a, b, c) = none3();
     assert!(!native_ok(
@@ -150,4 +156,5 @@ fn poc_product_accepts_non_int_operand() -> Result<()> {
         vec![Statement::None.into()],
         Aux::default(),
     )
+    .unwrap()
 }

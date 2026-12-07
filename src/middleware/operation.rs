@@ -254,16 +254,18 @@ pub enum Operation {
     Custom(CustomPredicateRef, Vec<Statement>),
 }
 
-pub(crate) fn sum_op(x: i64, y: i64) -> i64 {
-    x + y
+pub(crate) fn sum_op(x: i64, y: i64) -> Result<i64> {
+    x.checked_add(y)
+        .ok_or_else(|| Error::custom(format!("addition overflow")))
 }
 
-pub(crate) fn prod_op(x: i64, y: i64) -> i64 {
-    x * y
+pub(crate) fn prod_op(x: i64, y: i64) -> Result<i64> {
+    x.checked_mul(y)
+        .ok_or_else(|| Error::custom(format!("multiplication overflow")))
 }
 
-pub(crate) fn max_op(x: i64, y: i64) -> i64 {
-    x.max(y)
+pub(crate) fn max_op(x: i64, y: i64) -> Result<i64> {
+    Ok(x.max(y))
 }
 
 pub(crate) fn hash_op(x: Value, y: Value) -> Value {
@@ -468,12 +470,12 @@ impl Operation {
         lhs: &Value,
         rhs: &Value,
         result: &Value,
-        f: impl FnOnce(i64, i64) -> i64,
+        f: impl FnOnce(i64, i64) -> Result<i64>,
     ) -> Result<bool> {
         let ilhs = ok_or_type_err(lhs.as_int(), lhs, "Int")?;
         let irhs = ok_or_type_err(rhs.as_int(), rhs, "Int")?;
         let iresult = ok_or_type_err(result.as_int(), result, "Int")?;
-        Ok(iresult == f(irhs, ilhs))
+        Ok(iresult == f(irhs, ilhs)?)
     }
 
     pub(crate) fn check_public_key(sk: &Value, pk: &Value) -> Result<bool> {
