@@ -651,6 +651,7 @@ impl StatementTmplTarget {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CustomPredicateTarget {
+    pub name_hash: HashOutTarget,
     pub conjunction: BoolTarget,
     // len = params.max_custom_predicate_arity
     pub statements: Vec<StatementTmplTarget>,
@@ -663,6 +664,7 @@ impl CustomPredicateTarget {
         pw: &mut PartialWitness<F>,
         custom_pred: &CustomPredicate,
     ) -> Result<()> {
+        pw.set_hash_target(self.name_hash, HashOut::from(custom_pred.name_hash))?;
         pw.set_target(
             self.conjunction.target,
             F::from_bool(custom_pred.conjunction),
@@ -825,13 +827,13 @@ impl CustomPredicateEntryTarget {
                 StatementTmpl { pred_or_wc, args }
             })
             .collect_vec();
-        let predicate = CustomPredicate {
-            name: predicate.name.clone(),
-            conjunction: predicate.conjunction,
+        let predicate = CustomPredicate::new_without_validation(
+            predicate.name().to_string(),
+            predicate.conjunction,
             statements,
-            args_len: predicate.args_len,
-            wildcard_names: predicate.wildcard_names.clone(),
-        };
+            predicate.args_len,
+            predicate.wildcard_names.clone(),
+        );
         self.predicate.set_targets(pw, &predicate)?;
         Ok(())
     }
@@ -1132,7 +1134,10 @@ impl Flattenable for StatementTarget {
 
 impl Flattenable for CustomPredicateTarget {
     fn flatten(&self) -> Vec<Target> {
-        iter::once(self.conjunction.target)
+        self.name_hash
+            .elements
+            .into_iter()
+            .chain(iter::once(self.conjunction.target))
             .chain(iter::once(self.args_len))
             .chain(self.statements.iter().flat_map(|s| s.flatten()))
             .collect()
@@ -1140,25 +1145,27 @@ impl Flattenable for CustomPredicateTarget {
 
     fn from_flattened(params: &Params, v: &[Target]) -> Self {
         assert_eq!(v.len(), Self::size(params));
+        let name_hash = HashOutTarget::from_flattened(params, &v[0..4]);
         // We assume that `from_flattened` is always called with the output of `flattened`, so
         // this `BoolTarget` should actually safe.
-        let conjunction = BoolTarget::new_unsafe(v[0]);
-        let args_len = v[1];
+        let conjunction = BoolTarget::new_unsafe(v[4]);
+        let args_len = v[5];
         let st_tmpl_size = Params::statement_tmpl_size();
         let statements = (0..Params::max_custom_predicate_arity())
             .map(|i| {
-                let st_v = &v[2 + st_tmpl_size * i..2 + st_tmpl_size * (i + 1)];
+                let st_v = &v[6 + st_tmpl_size * i..6 + st_tmpl_size * (i + 1)];
                 StatementTmplTarget::from_flattened(params, st_v)
             })
             .collect();
         Self {
+            name_hash,
             conjunction,
             statements,
             args_len,
         }
     }
     fn size(params: &Params) -> usize {
-        2 + Params::max_custom_predicate_arity() * StatementTmplTarget::size(params)
+        6 + Params::max_custom_predicate_arity() * StatementTmplTarget::size(params)
     }
 }
 
@@ -1467,6 +1474,7 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
             .map(|_| self.add_virtual_statement_tmpl(with_pred))
             .collect();
         CustomPredicateTarget {
+            name_hash: self.add_virtual_hash(),
             conjunction: self.add_virtual_bool_target_safe(),
             statements,
             args_len: self.add_virtual_target(),

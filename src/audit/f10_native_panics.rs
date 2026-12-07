@@ -99,16 +99,16 @@ fn poc_merkle_insert_other_leaf_empty_siblings_panics() {
 #[test]
 fn poc_native_check_panics_on_out_of_range_wildcard() {
     let params = Params::default();
-    let pred = CustomPredicate {
-        name: "bad".into(),
-        conjunction: true,
-        statements: vec![eq_tmpl(vec![
+    let pred = CustomPredicate::new_without_validation(
+        "bad".into(),
+        true,
+        vec![eq_tmpl(vec![
             StatementTmplArg::Wildcard(wc(0)),
             StatementTmplArg::Wildcard(wc(50)),
         ])],
-        args_len: 1,
-        wildcard_names: vec!["a".into()],
-    };
+        1,
+        vec!["a".into()],
+    );
     let batch = CustomPredicateBatch::new("bad".into(), vec![pred]);
     let cpr = CustomPredicateRef::new(batch, 0);
     let st_out = Statement::Custom(cpr.clone(), vec![ValueRef::from(1)]);

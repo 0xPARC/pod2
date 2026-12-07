@@ -8,8 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::{
     backends::plonky2::primitives::merkletree::MerkleTree,
     middleware::{
-        hash_fields, Error, Hash, Key, NativePredicate, Params, Predicate, RawValue, Result,
-        ToFields, Value, BASE_PARAMS, F, VALUE_SIZE,
+        hash_fields, hash_str, Error, Hash, Key, NativePredicate, Params, Predicate, RawValue,
+        Result, ToFields, Value, BASE_PARAMS, F, VALUE_SIZE,
     },
 };
 
@@ -255,7 +255,9 @@ impl ToFields for StatementTmpl {
 /// NOTE: fields are not public (outside of crate) to enforce the struct instantiation through
 /// the `::and/or` methods, which performs checks on the values.
 pub struct CustomPredicate {
-    pub name: String, // Non-cryptographic metadata
+    /// The name is cryptographically bound to the hash of the custom predicate
+    pub(crate) name: String,
+    pub(crate) name_hash: Hash,
     /// true for "and", false for "or"
     pub(crate) conjunction: bool,
     pub(crate) statements: Vec<StatementTmpl>,
@@ -269,18 +271,18 @@ pub struct CustomPredicate {
 
 impl CustomPredicate {
     pub fn empty() -> Self {
-        Self {
-            name: "empty".to_string(),
-            conjunction: false,
-            statements: vec![StatementTmpl {
+        Self::new_without_validation(
+            "empty".to_string(),
+            false,
+            vec![StatementTmpl {
                 pred_or_wc: PredicateOrWildcard::Predicate(Predicate::Native(
                     NativePredicate::None,
                 )),
                 args: vec![],
             }],
-            args_len: 0,
-            wildcard_names: vec![],
-        }
+            0,
+            vec![],
+        )
     }
     pub fn and(
         params: &Params,
@@ -337,14 +339,30 @@ impl CustomPredicate {
                 params.max_custom_predicate_wildcards,
             ));
         }
-
-        Ok(Self {
+        Ok(Self::new_without_validation(
             name,
             conjunction,
             statements,
             args_len,
             wildcard_names,
-        })
+        ))
+    }
+    pub(crate) fn new_without_validation(
+        name: String,
+        conjunction: bool,
+        statements: Vec<StatementTmpl>,
+        args_len: usize,
+        wildcard_names: Vec<String>,
+    ) -> Self {
+        let name_hash = hash_str(&name);
+        Self {
+            name,
+            name_hash,
+            conjunction,
+            statements,
+            args_len,
+            wildcard_names,
+        }
     }
     pub fn pad_statement_tmpl(&self) -> StatementTmpl {
         StatementTmpl {
@@ -371,6 +389,9 @@ impl CustomPredicate {
     pub fn wildcard_names(&self) -> &[String] {
         &self.wildcard_names
     }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 impl ToFields for CustomPredicate {
@@ -390,7 +411,10 @@ impl ToFields for CustomPredicate {
         }
 
         let pad_st = self.pad_statement_tmpl();
-        iter::once(F::from_bool(self.conjunction))
+        self.name_hash
+            .0
+            .into_iter()
+            .chain(iter::once(F::from_bool(self.conjunction)))
             .chain(iter::once(F::from_canonical_usize(self.args_len)))
             .chain(
                 self.statements
@@ -645,13 +669,13 @@ impl CustomPredicateRef {
                 }
             })
             .collect();
-        CustomPredicate {
-            name: pred.name.clone(),
-            conjunction: pred.conjunction,
-            statements: normalized_statements,
-            args_len: pred.args_len,
-            wildcard_names: pred.wildcard_names.clone(),
-        }
+        CustomPredicate::new_without_validation(
+            pred.name().to_string(),
+            pred.conjunction,
+            normalized_statements,
+            pred.args_len,
+            pred.wildcard_names.clone(),
+        )
     }
 }
 

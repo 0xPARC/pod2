@@ -1633,6 +1633,7 @@ fn build_custom_predicate_table_circuit(
             id: cp.id,       // output
             index: cp.index, // input
             predicate: CustomPredicateTarget {
+                name_hash: cp.self_predicate.name_hash,
                 conjunction: cp.self_predicate.conjunction,
                 statements,
                 args_len: cp.self_predicate.args_len,
