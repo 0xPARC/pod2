@@ -1080,7 +1080,7 @@ mod tests {
         .unwrap();
 
         let batch = CustomPredicateBatch::new("TestBatch".to_string(), vec![pred]);
-        let test_module = Arc::new(Module::new(batch, HashMap::new()));
+        let test_module = Arc::new(Module::new(batch, HashMap::new()).unwrap());
         let module_hash = test_module.id().encode_hex::<String>();
 
         let mut available_modules = HashMap::new();
@@ -1200,7 +1200,7 @@ mod tests {
         .unwrap();
 
         let batch = CustomPredicateBatch::new("TestBatch".to_string(), vec![pred]);
-        let test_module = Arc::new(Module::new(batch, HashMap::new()));
+        let test_module = Arc::new(Module::new(batch, HashMap::new()).unwrap());
         let module_hash = test_module.id().encode_hex::<String>();
 
         let mut available_modules = HashMap::new();
@@ -1248,7 +1248,7 @@ mod tests {
             )
             .unwrap();
             let batch = CustomPredicateBatch::new(format!("batch_{}", pred_name), vec![pred]);
-            Arc::new(Module::with_records(batch, HashMap::new(), records))
+            Arc::new(Module::with_records(batch, HashMap::new(), records).unwrap())
         };
         let module_a = build_module(
             "from_a",

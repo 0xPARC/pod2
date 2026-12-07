@@ -67,8 +67,14 @@ pub struct Module {
 }
 
 impl Module {
-    /// Create a new Module from a batch, building the predicate_index automatically
-    pub fn new(batch: Arc<CustomPredicateBatch>, splits: HashMap<String, SplitInfo>) -> Self {
+    /// Create a new Module from a batch, building the predicate_index automatically.
+    ///
+    /// Fails if two predicates in the batch share a name: names are not committed by the batch
+    /// id, so an ambiguous name → index mapping must be rejected rather than resolved silently.
+    pub fn new(
+        batch: Arc<CustomPredicateBatch>,
+        splits: HashMap<String, SplitInfo>,
+    ) -> Result<Self, BatchingError> {
         Self::with_records(batch, splits, HashMap::new())
     }
 
@@ -77,19 +83,21 @@ impl Module {
         batch: Arc<CustomPredicateBatch>,
         splits: HashMap<String, SplitInfo>,
         records: HashMap<String, Vec<String>>,
-    ) -> Self {
-        let predicate_index = batch
-            .predicates()
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.name.clone(), i))
-            .collect();
-        Self {
+    ) -> Result<Self, BatchingError> {
+        let mut predicate_index = HashMap::new();
+        for (i, p) in batch.predicates().iter().enumerate() {
+            if predicate_index.insert(p.name.clone(), i).is_some() {
+                return Err(BatchingError::DuplicatePredicateName {
+                    name: p.name.clone(),
+                });
+            }
+        }
+        Ok(Self {
             batch,
             predicate_index,
             splits,
             records,
-        }
+        })
     }
 
     /// Root hash of the module's Merkle tree
@@ -401,7 +409,7 @@ pub fn build_module(
     if predicates.is_empty() {
         // Return an empty module
         let empty_batch = CustomPredicateBatch::new(module_name.to_string(), vec![]);
-        return Ok(Module::with_records(empty_batch, splits, records));
+        return Module::with_records(empty_batch, splits, records);
     }
 
     // Build reference map: name -> index
@@ -414,7 +422,7 @@ pub fn build_module(
     // Build the batch
     let batch = build_single_batch(&predicates, &reference_map, symbols, params, module_name)?;
 
-    Ok(Module::with_records(batch, splits, records))
+    Module::with_records(batch, splits, records)
 }
 
 /// Build a batch with properly resolved references
@@ -1016,5 +1024,20 @@ mod tests {
             pred_c.statements[0].args[1],
             crate::middleware::StatementTmplArg::Literal(equal_hash)
         );
+    }
+
+    #[test]
+    fn module_rejects_duplicate_predicate_names() {
+        let params = Params::default();
+        let pred = |name: &str| {
+            crate::middleware::CustomPredicate::new(&params, name.into(), true, vec![], 0, vec![])
+                .unwrap()
+        };
+        let batch = CustomPredicateBatch::new("m".into(), vec![pred("p"), pred("p")]);
+        let err = Module::new(batch, HashMap::new()).unwrap_err();
+        assert!(matches!(err, BatchingError::DuplicatePredicateName { ref name } if name == "p"));
+
+        let batch = CustomPredicateBatch::new("m".into(), vec![pred("p"), pred("q")]);
+        assert!(Module::new(batch, HashMap::new()).is_ok());
     }
 }

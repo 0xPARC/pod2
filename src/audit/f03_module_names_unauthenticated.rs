@@ -81,7 +81,7 @@ fn poc_module_import_name_not_authenticated() {
         honest.id(),
         "same id despite swapped names"
     );
-    let forged = Arc::new(Module::new(forged_batch, HashMap::new()));
+    let forged = Arc::new(Module::new(forged_batch, HashMap::new()).unwrap());
 
     // Verifier writes its request against the trusted hash.
     let req_src = format!("use module 0x{trusted_hash} as m\nREQUEST(m::strong(X, Y))");

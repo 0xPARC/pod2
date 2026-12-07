@@ -1,7 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::{
-    frontend::{PodRequest, Result},
+    frontend::{Error, PodRequest, Result},
     lang::{load_module, parse_request, Module},
     middleware::{CustomPredicateBatch, Params},
 };
@@ -43,7 +43,8 @@ pub fn eth_dos_request() -> Result<PodRequest> {
     use hex::ToHex;
 
     let batch = eth_dos_batch(&Params::default())?;
-    let eth_dos_module = Arc::new(Module::new(batch, HashMap::new()));
+    let eth_dos_module =
+        Arc::new(Module::new(batch, HashMap::new()).map_err(|e| Error::custom(e.to_string()))?);
     let module_hash = eth_dos_module.id().encode_hex::<String>();
 
     let input = format!(

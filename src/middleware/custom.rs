@@ -501,7 +501,20 @@ impl<'de> Deserialize<'de> for CustomPredicateBatchData {
         let aux = Aux::deserialize(deserializer)?;
         Ok(match aux {
             Aux::Opaque { id } => Self::new_opaque(id),
-            Aux::Full { predicates } => Self::new_full(predicates),
+            Aux::Full { predicates } => {
+                // Names are not committed by the batch id, so reject ambiguous batches where two
+                // predicates share a name.
+                let mut names = std::collections::HashSet::new();
+                for pred in &predicates {
+                    if !names.insert(pred.name.as_str()) {
+                        return Err(serde::de::Error::custom(format!(
+                            "duplicate predicate name '{}' in batch",
+                            pred.name
+                        )));
+                    }
+                }
+                Self::new_full(predicates)
+            }
         })
     }
 }
@@ -1062,5 +1075,23 @@ mod tests {
         assert!(Operation::Custom(pred_b_ref, op_b).check(&params, &st_b)?);
 
         Ok(())
+    }
+
+    #[test]
+    fn batch_deserialization_rejects_duplicate_predicate_names() {
+        let params = Params::default();
+        let pred = |name: &str| {
+            CustomPredicate::new(&params, name.into(), true, vec![], 0, vec![]).unwrap()
+        };
+
+        let ok = CustomPredicateBatch::new("m".into(), vec![pred("p"), pred("q")]);
+        let json = serde_json::to_string(&*ok).unwrap();
+        let back: CustomPredicateBatch = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.id(), ok.id());
+
+        let dup = CustomPredicateBatch::new("m".into(), vec![pred("p"), pred("p")]);
+        let json = serde_json::to_string(&*dup).unwrap();
+        let err = serde_json::from_str::<CustomPredicateBatch>(&json).unwrap_err();
+        assert!(err.to_string().contains("duplicate predicate name 'p'"));
     }
 }

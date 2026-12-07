@@ -333,6 +333,9 @@ fn format_public_args_at_split_error(
 pub enum BatchingError {
     #[error("Internal batching error: {message}")]
     Internal { message: String },
+
+    #[error("Duplicate predicate name '{name}' in batch")]
+    DuplicatePredicateName { name: String },
 }
 
 /// Splitting errors from predicate splitting

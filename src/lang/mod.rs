@@ -805,7 +805,7 @@ mod tests {
             names(&["A", "B"]),
         )?;
         let batch = CustomPredicateBatch::new("my_module".to_string(), vec![imported_predicate]);
-        let module = Arc::new(Module::new(batch.clone(), HashMap::new()));
+        let module = Arc::new(Module::new(batch.clone(), HashMap::new()).unwrap());
         let module_hash = module.id().encode_hex::<String>();
 
         // 2. Create the input string that uses the module
@@ -843,7 +843,7 @@ mod tests {
         let pred3 = CustomPredicate::and(&params, "p3".into(), vec![], 1, names(&["D"]))?;
 
         let batch = CustomPredicateBatch::new("mymodule".to_string(), vec![pred1, pred2, pred3]);
-        let mymodule = Arc::new(Module::new(batch.clone(), HashMap::new()));
+        let mymodule = Arc::new(Module::new(batch.clone(), HashMap::new()).unwrap());
         let module_hash = mymodule.id().encode_hex::<String>();
 
         // 2. Create the input string that uses qualified predicate access
@@ -899,7 +899,7 @@ mod tests {
             names(&["A", "B"]),
         )?;
         let batch = CustomPredicateBatch::new("extmod".to_string(), vec![imported_predicate]);
-        let extmod = Arc::new(Module::new(batch.clone(), HashMap::new()));
+        let extmod = Arc::new(Module::new(batch.clone(), HashMap::new()).unwrap());
         let extmod_hash = extmod.id().encode_hex::<String>();
 
         // 2. Create the input string that defines a new predicate using the imported one
