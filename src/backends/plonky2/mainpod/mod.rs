@@ -845,9 +845,18 @@ impl Pod for MainPod {
         // Note that `public_statements_mt` is built from `public_statements` during deserialize
         let statements_root = self.public_statements_mt.commitment();
 
+        // 1, 3, 4, 5 verification via the zkSNARK proof
+        let rec_main_pod_verifier_circuit_data =
+            &*cache_get_rec_main_pod_verifier_circuit_data(&self.params);
+        if self.verifier_only != rec_main_pod_verifier_circuit_data.verifier_only {
+            return Err(Error::custom(format!(
+                "verifier_only data doesn't match the expected data given the MainPod params"
+            )));
+        }
+
         // 7. verifier_data_hash is in the VDSet
-        let verifier_data = self.verifier_data();
-        let verifier_data_hash = hash_verifier_data(&verifier_data);
+        let verifier_data = &rec_main_pod_verifier_circuit_data.verifier_only;
+        let verifier_data_hash = hash_verifier_data(verifier_data);
         if !self.vd_set.contains(verifier_data_hash) {
             return Err(Error::custom(format!(
                 "vds_root in input recursive pod not in the set: {} not in {}",
@@ -856,9 +865,6 @@ impl Pod for MainPod {
             )));
         }
 
-        // 1, 3, 4, 5 verification via the zkSNARK proof
-        let rec_main_pod_verifier_circuit_data =
-            &*cache_get_rec_main_pod_verifier_circuit_data(&self.params);
         let public_inputs = public_inputs(statements_root, self.vd_set.root(), true);
         rec_main_pod_verifier_circuit_data
             .verify(ProofWithPublicInputs {

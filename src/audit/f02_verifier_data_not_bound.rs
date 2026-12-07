@@ -52,6 +52,7 @@ use crate::{
 /// PoC: prove a MainPod with a vd set that only contains the EmptyPod circuit. The honest pod
 /// fails `verify()`. After swapping `verifier_only` to the EmptyPod verifier data, it passes.
 #[test]
+#[should_panic(expected = "pod with circuit outside vd set verifies")]
 fn poc_mainpod_claimed_verifier_data_not_bound() {
     let params = Params::default();
     // vd set that does NOT contain the MainPod circuit, only the EmptyPod circuit

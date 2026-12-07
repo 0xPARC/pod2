@@ -18,8 +18,9 @@
 //!
 //! Each `fNN_*.rs` file documents one finding in its module docstring. When a PoC exists, the file
 //! also has a test that passes when the issue is present: the test asserts the buggy behaviour,
-//! so a fix makes it fail. Fixing a finding therefore means turning its PoC into a regression
-//! test, by inverting its assertions.
+//! so a fix makes it fail. Once a finding is fixed, its PoC is kept unchanged and marked
+//! `#[should_panic(expected = "<the PoC's final expect message>")]`, which turns it into a
+//! regression test.
 //!
 //! Run all PoCs (some need release builds to finish in reasonable time):
 //!
@@ -30,7 +31,7 @@
 //! | #   | Severity   | File                                    | Title                                                                  | Status |
 //! |-----|------------|-----------------------------------------|------------------------------------------------------------------------|---|
 //! | 1   | High       | [`f01_mock_pod_forgery`]                | Mock pods are accepted by the default deserializer and verify with arbitrary public statements | fixed |
-//! | 2   | Medium     | [`f02_verifier_data_not_bound`]         | Native `MainPod::verify` checks vd-set membership of attacker-supplied verifier data | - |
+//! | 2   | Medium     | [`f02_verifier_data_not_bound`]         | Native `MainPod::verify` checks vd-set membership of attacker-supplied verifier data | fixed |
 //! | 3   | Medium     | [`f03_module_names_unauthenticated`]    | `use module 0x<hash>` doesn't authenticate predicate names or record layout | - |
 //! | 4   | Medium     | [`f04_deserialization_dos`]             | DoS from untrusted serialized pods (params-driven circuit build, panics) | - |
 //! | 5   | Low–Medium | [`f05_int_ops_missing_type_check`]      | Sum, Product and Max circuits don't check that operands are Ints        | - |

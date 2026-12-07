@@ -45,6 +45,7 @@ use crate::{
 /// PoC: forge `Equal(1, 2)` as a public statement of a mock pod. The forged pod passes
 /// `MainPod::try_from` and `verify()`.
 #[test]
+#[should_panic(expected = "forged public statement is not verified by MockPod")]
 fn poc_mock_pod_forgery_via_deserialization() {
     register_mock_deserializers();
     let params = Params {
@@ -75,5 +76,7 @@ fn poc_mock_pod_forgery_via_deserialization() {
         ValueRef::Literal(Value::from(1)),
         ValueRef::Literal(Value::from(2))
     )));
-    assert!(pod2.pod.verify().is_err());
+    pod2.pod
+        .verify()
+        .expect("forged public statement is not verified by MockPod");
 }
