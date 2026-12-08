@@ -27,6 +27,9 @@ pub mod middleware;
 // Security audit findings (2026-12-04): one test file per finding, see `src/audit/mod.rs`.
 #[cfg(test)]
 mod audit1;
+// Second audit (2026-12-08), with the Digital Objects verification model: see `src/audit2/mod.rs`.
+#[cfg(test)]
+mod audit2;
 
 #[cfg(any(test, feature = "examples"))]
 pub mod examples;
