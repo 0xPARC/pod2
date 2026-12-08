@@ -337,6 +337,23 @@ impl CustomPredicate {
                 params.max_custom_predicate_wildcards,
             ));
         }
+        for st in &statements {
+            for arg in &st.args {
+                if let Some(wc) = match arg {
+                    StatementTmplArg::Wildcard(wc) => Some(wc),
+                    StatementTmplArg::AnchoredKey(wc, _) => Some(wc),
+                    _ => None,
+                } {
+                    if wc.index >= params.max_custom_predicate_wildcards {
+                        return Err(Error::max_length(
+                            "wildcard index in template argument".to_string(),
+                            wc.index,
+                            params.max_custom_predicate_wildcards - 1,
+                        ));
+                    }
+                }
+            }
+        }
 
         Ok(Self {
             name,

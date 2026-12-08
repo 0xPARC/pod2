@@ -65,6 +65,7 @@ fn eq_tmpl(args: Vec<StatementTmplArg>) -> StatementTmpl {
 /// (debug builds; in release builds the subtraction wraps and the proof is rejected).
 #[test]
 #[cfg(debug_assertions)]
+#[should_panic(expected = "expected panic (debug overflow)")]
 fn poc_merkle_insert_other_leaf_empty_siblings_panics() {
     use crate::{
         backends::plonky2::primitives::merkletree::{
