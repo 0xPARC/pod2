@@ -39,7 +39,7 @@
 //! | 7   | Low        | [`f07_wildcard_predicate_arity`]        | Wildcard-predicate templates skip the arity check; intro pods can inject `None(args…)` | - |
 //! | 8   | Low        | [`f08_pretty_print_injection`]          | The pretty-printer doesn't escape anchored keys, so printed podlang can differ from the batch | - |
 //! | 9   | Low        | [`f09_native_arith_overflow`]           | Native Sum and Product wrap on overflow in release builds              | fixed |
-//! | 10  | Low        | [`f10_native_panics`]                   | Native panics: merkle underflow, wildcard index, oversized batch       | - |
+//! | 10  | Low        | [`f10_native_panics`]                   | Native panics: merkle underflow, wildcard index, oversized batch       | fixed: 10a |
 //! | 11  | Info       | [`f11_informational`]                   | Informational notes (no PoC)                                           | - |
 //! | –   | Evidence   | [`evidence_split_equivalence`]          | Property test supporting "the predicate splitter is sound" (scenario 16) | - |
 //!

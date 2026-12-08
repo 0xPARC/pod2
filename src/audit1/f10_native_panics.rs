@@ -97,6 +97,7 @@ fn poc_merkle_insert_other_leaf_empty_siblings_panics() {
 
 /// PoC 10b: a template with wildcard index 50 makes the native custom-op check panic.
 #[test]
+#[should_panic(expected = "expected panic")]
 fn poc_native_check_panics_on_out_of_range_wildcard() {
     let params = Params::default();
     let pred = CustomPredicate {

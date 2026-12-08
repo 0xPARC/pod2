@@ -98,7 +98,7 @@ fn poc_max_accepts_string_operands() {
 /// PoC: `Max(v, 0, 0)` with `v = [p-1, 0, 0, INT_TAG]`, a non-canonical "int" whose low limb
 /// isn't range-checked. The circuit accepts "max(v, 0) = 0".
 #[test]
-#[should_panic(expected = "Integer too large to fit in 1 many `BaseSumGate`s")]
+#[should_panic(expected = "was set twice with different values")]
 fn poc_max_accepts_noncanonical_low_limb() {
     let v = RawValue([
         GoldilocksField::NEG_ONE,

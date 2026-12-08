@@ -26,7 +26,7 @@ pub mod middleware;
 
 // Security audit findings (2026-12-04): one test file per finding, see `src/audit/mod.rs`.
 #[cfg(test)]
-mod audit;
+mod audit1;
 
 #[cfg(any(test, feature = "examples"))]
 pub mod examples;

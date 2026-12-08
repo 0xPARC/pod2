@@ -678,7 +678,7 @@ impl Operation {
 
 // Check that the value `v` at wildcard `wc` exists in the map or set it.
 fn wc_check_or_set(v: Value, wc: &Wildcard, wildcard_map: &mut [Option<Value>]) -> Result<()> {
-    if wc.index <= wildcard_map.len() {
+    if wc.index >= wildcard_map.len() {
         return Err(Error::max_length(
             "wildcard index in template argument".to_string(),
             wc.index,
