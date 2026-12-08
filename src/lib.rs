@@ -30,6 +30,9 @@ mod audit1;
 // Second audit (2026-12-08), with the Digital Objects verification model: see `src/audit2/mod.rs`.
 #[cfg(test)]
 mod audit2;
+// Third audit (2026-12-08): every invariant in Invariants/pod2.md, see `src/audit3/mod.rs`.
+#[cfg(test)]
+mod audit3;
 
 #[cfg(any(test, feature = "examples"))]
 pub mod examples;
