@@ -1352,6 +1352,8 @@ pub trait CircuitBuilderPod<F: RichField + Extendable<D>, const D: usize> {
         xs: &T,
         ys: &T,
     );
+    /// If `condition`, enforces that routable `Target` values is zero, using Plonk's permutation argument.
+    fn conditional_assert_zero(&mut self, condition: Target, x: Target);
 
     /// Convenience methods for Boolean into-iters.
     fn all(&mut self, xs: impl IntoIterator<Item = BoolTarget>) -> BoolTarget;
@@ -1856,6 +1858,12 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
         for (x, y) in zip_eq(xs.flatten(), ys.flatten()) {
             self.conditional_assert_eq(condition, x, y);
         }
+    }
+
+    fn conditional_assert_zero(&mut self, condition: Target, x: Target) {
+        let zero = self.zero();
+        let constr = self.mul(condition, x);
+        self.connect(constr, zero);
     }
 
     fn all(&mut self, xs: impl IntoIterator<Item = BoolTarget>) -> BoolTarget {
