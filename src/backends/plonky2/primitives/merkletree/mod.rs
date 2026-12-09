@@ -377,7 +377,8 @@ pub fn verify_nonexistence(root: Hash, proof: &MerkleProof, key: &RawValue) -> R
         _ => {
             let k = proof.other_leaf.map(|(k, _)| k).unwrap_or(*key);
             let v: Option<RawValue> = proof.other_leaf.map(|(_, v)| v);
-            let h = proof.compute_root_from_leaf(&k, v)?;
+            // A key is absent when its own path ends at an empty node or at another key's leaf.
+            let h = proof.compute_root_from_node(&kv_hash(&k, v), keypath(*key))?;
 
             if h != root {
                 Err(Error::proof_fail("exclusion".to_string()))
@@ -1390,6 +1391,26 @@ pub mod tests {
         let result = tree.get(&RawValue::from(5));
         assert!(result.is_err());
 
+        Ok(())
+    }
+
+    // A terminal leaf with a different key proves absence only of keys whose path reaches it.
+    #[test]
+    fn test_nonexistence_rejects_terminal_off_queried_path() -> Result<()> {
+        // Keys 0 and 1 are the leaves under the root. Key 2 is absent and its path ends in
+        // leaf 0. Key 1 is present and its path goes to the other side.
+        let tree = MerkleTree::new(&HashMap::from([
+            (RawValue::from(0), RawValue::from(1000)),
+            (RawValue::from(1), RawValue::from(1001)),
+        ]));
+        let proof = tree.prove_nonexistence(&RawValue::from(2))?;
+        assert_eq!(
+            proof.other_leaf,
+            Some((RawValue::from(0), RawValue::from(1000)))
+        );
+
+        assert!(verify_nonexistence(tree.root(), &proof, &RawValue::from(2)).is_ok());
+        assert!(verify_nonexistence(tree.root(), &proof, &RawValue::from(1)).is_err());
         Ok(())
     }
 
