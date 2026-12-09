@@ -33,10 +33,10 @@ use crate::{
 
 #[derive(Default)]
 pub(crate) struct Aux {
-    merkle_proofs: Vec<MerkleClaimAndProof>,
+    pub(crate) merkle_proofs: Vec<MerkleClaimAndProof>,
     secret_keys: Vec<SecretKey>,
     signed_bys: Vec<SignedBy>,
-    merkle_transition_proofs: Vec<MerkleTreeStateTransitionProof>,
+    pub(crate) merkle_transition_proofs: Vec<MerkleTreeStateTransitionProof>,
 }
 
 impl Aux {

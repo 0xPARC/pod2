@@ -543,7 +543,8 @@ fn build_input_statement_region_circuit(
         let measure = measure_gates_begin!(builder, "OpenInputSt");
         let pod = builder.vec_ref_small(params, input_pod_table, data.input_pod_table_index);
         let key = ValueTarget::from_int_lo(builder, data.st_index);
-        let raw_st_hash = data.raw_statement.hash(builder);
+        let raw_st = &data.raw_statement;
+        let raw_st_hash = raw_st.hash(builder);
         let value = ValueTarget {
             elements: raw_st_hash.elements,
         };
@@ -556,13 +557,10 @@ fn build_input_statement_region_circuit(
         };
         verify_merkle_proof_existence_circuit(builder, &proof);
         let is_intro = builder.not(pod.is_main);
-        let st = normalize_statement_circuit(
-            params,
-            builder,
-            &data.raw_statement,
-            is_intro,
-            &pod.vd_hash,
-        );
+        let is_none = raw_st.pred_is_none(params, builder);
+        let st =
+            normalize_statement_circuit(params, builder, raw_st, is_intro, is_none, &pod.vd_hash);
+        validate_input_statement_circuit(builder, &st, is_intro, is_none);
         let hash = st.hash(builder);
         input_statement_rows.push(InputStatementRow {
             statement: st,
@@ -1543,9 +1541,9 @@ pub(crate) fn normalize_statement_circuit(
     builder: &mut CircuitBuilder,
     raw_st: &StatementTarget,
     is_intro: BoolTarget,
+    is_none: BoolTarget,
     vd_hash: &HashOutTarget,
 ) -> StatementTarget {
-    let is_none = raw_st.pred_is_none(params, builder);
     let is_not_none = builder.not(is_none);
     let replace = builder.and(is_intro, is_not_none);
     let old_pred_hash = raw_st.pred_hash();
@@ -1554,6 +1552,27 @@ pub(crate) fn normalize_statement_circuit(
         builder.select_flattenable(params, replace, &intro_pred_hash, old_pred_hash);
 
     StatementTarget::new(new_pred_hash, raw_st.args.clone())
+}
+
+fn validate_input_statement_circuit(
+    builder: &mut CircuitBuilder,
+    st: &StatementTarget,
+    is_intro: BoolTarget,
+    is_none: BoolTarget,
+) {
+    for arg in &st.args {
+        // All arguments to a None statement are None.  Intro circuits can output None
+        // statements so we enforce that they are canonical None statements.
+        for element in &arg.elements {
+            builder.conditional_assert_zero(is_none.target, *element);
+        }
+        // All arguments to intro statements are values.  Intro circuits could output entry
+        // arguments (anchored keys) without a merkle proof, so we reject this to keep the
+        // invariant that all entries have merkle proofs that back them.
+        for element in &arg.elements[VALUE_SIZE..] {
+            builder.conditional_assert_zero(is_intro.target, *element);
+        }
+    }
 }
 
 // Replace BatchSelf predicates with the corresponding Custom(batch_id, index), and

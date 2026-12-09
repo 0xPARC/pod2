@@ -33,6 +33,9 @@ mod audit2;
 // Third audit (2026-12-08): every invariant in Invariants/pod2.md, see `src/audit3/mod.rs`.
 #[cfg(test)]
 mod audit3;
+// Fourth audit (2026-12-08): independent from-scratch pass, see `src/audit4/mod.rs`.
+#[cfg(test)]
+mod audit4;
 
 #[cfg(any(test, feature = "examples"))]
 pub mod examples;
