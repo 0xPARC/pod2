@@ -26,8 +26,8 @@ use crate::{
                 CustomPredicateVerifyEntryTarget, Flattenable, InputPodEntryTarget,
                 MerkleClaimTarget, MerkleTreeStateTransitionClaimTarget, OperationTarget,
                 OperationTypeTarget, PredicateHashOrWildcardTarget, PredicateTarget,
-                StatementArgTarget, StatementTarget, StatementTmplArgTarget, StatementTmplTarget,
-                ValueTarget,
+                StatementArgTarget, StatementPackedTarget, StatementTarget, StatementTmplArgTarget,
+                StatementTmplTarget, ValueTarget,
             },
             mux_table::MuxTableTarget,
         },
@@ -127,13 +127,13 @@ impl<const MAX_EQS: usize> StatementCache<MAX_EQS> {
                     .iter()
                     .take(max_operation_args)
                     .map(|i| {
-                        let (fields, hash) = builder.vec_ref_projected(
+                        let (packed, hash) = builder.vec_ref_projected::<StatementPackedTarget>(
                             params,
                             prev_statement_flatteneds,
                             prev_statement_hashes,
                             i,
                         );
-                        (StatementTarget::from_hash_fields(builder, &fields), hash)
+                        (StatementTarget::unpack(builder, &packed), hash)
                     })
                     .unzip()
             };
@@ -1869,7 +1869,7 @@ fn verify_main_pod_circuit(
     // them per op-arg lookup.
     let statement_flatteneds: Vec<Vec<Target>> = statements
         .clone()
-        .map(|st| st.hash_fields(builder))
+        .map(|st| st.pack(builder).flatten())
         .collect();
     // Input statement hashes were computed while verifying their membership proofs. Only hash the
     // None row and universal rows here.

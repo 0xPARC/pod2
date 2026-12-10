@@ -244,6 +244,51 @@ pub struct StatementTarget {
     pub args: Vec<StatementArgTarget>,
 }
 
+/// A statement in the encoding that is hashed: `pred_hash ‖ arg_0 ‖ … ‖ arg_4 ‖ arg_kinds`,
+/// `Params::statement_size()` elements, where `arg_kinds` packs the kind bits of all arguments
+/// (bit `2i` is `present` and bit `2i + 1` is `key` of argument `i`; see
+/// `middleware::statement_arg_kinds_field`). Convert with [`StatementTarget::pack`] and
+/// [`StatementTarget::unpack`]; the conversions need a builder, which is why this is a separate
+/// type from [`StatementTarget`] (whose `Flattenable` keeps one element per kind bit).
+#[derive(Clone)]
+pub struct StatementPackedTarget {
+    pub pred_hash: HashOutTarget,
+    pub args: Vec<[Target; STATEMENT_ARG_F_LEN]>,
+    pub arg_kinds: Target,
+}
+
+impl StatementPackedTarget {
+    pub fn hash(&self, builder: &mut CircuitBuilder) -> HashOutTarget {
+        builder.hash_n_to_hash_no_pad::<PoseidonHash>(self.flatten())
+    }
+}
+
+impl Flattenable for StatementPackedTarget {
+    fn flatten(&self) -> Vec<Target> {
+        self.pred_hash
+            .elements
+            .iter()
+            .chain(self.args.iter().flatten())
+            .copied()
+            .chain(iter::once(self.arg_kinds))
+            .collect()
+    }
+
+    fn from_flattened(params: &Params, v: &[Target]) -> Self {
+        assert_eq!(v.len(), Self::size(params));
+        let (args, rest) = v[HASH_SIZE..].split_at(v.len() - HASH_SIZE - 1);
+        Self {
+            pred_hash: HashOutTarget::from_vec(v[..HASH_SIZE].to_vec()),
+            args: args.as_chunks::<STATEMENT_ARG_F_LEN>().0.to_vec(),
+            arg_kinds: rest[0],
+        }
+    }
+
+    fn size(_params: &Params) -> usize {
+        Params::statement_size()
+    }
+}
+
 impl StatementTarget {
     pub fn pred(&self) -> Option<&PredicateTarget> {
         self.pred.as_ref()
@@ -300,45 +345,42 @@ impl StatementTarget {
         builder.le_sum(bits.iter())
     }
 
-    /// The statement's field encoding, the one that is hashed:
-    /// `pred_hash ‖ arg_0 ‖ … ‖ arg_4 ‖ arg_kinds_field`, `Params::statement_size()` elements.
-    pub fn hash_fields(&self, builder: &mut CircuitBuilder) -> Vec<Target> {
-        let kinds = self.arg_kinds_field(builder);
-        self.pred_hash
-            .elements
-            .iter()
-            .chain(self.args.iter().flat_map(|a| &a.elements))
-            .copied()
-            .chain(iter::once(kinds))
-            .collect()
+    /// The statement in its hashed encoding, with the argument kinds packed into one element.
+    pub fn pack(&self, builder: &mut CircuitBuilder) -> StatementPackedTarget {
+        StatementPackedTarget {
+            pred_hash: self.pred_hash,
+            args: self.args.iter().map(|a| a.elements).collect(),
+            arg_kinds: self.arg_kinds_field(builder),
+        }
     }
 
-    /// Inverse of [`Self::hash_fields`]. Decomposing the kinds element into bits constrains the
-    /// bits to be booleans and the element to be below `2^10`.
-    pub fn from_hash_fields(builder: &mut CircuitBuilder, v: &[Target]) -> Self {
-        assert_eq!(v.len(), Params::statement_size());
+    /// Inverse of [`Self::pack`]. Decomposing the packed kinds into bits constrains the bits to
+    /// be booleans and the element to be below `2^10`.
+    pub fn unpack(builder: &mut CircuitBuilder, packed: &StatementPackedTarget) -> Self {
         let num_args = Params::max_statement_args();
-        let pred_hash = HashOutTarget::from_vec(v[..HASH_SIZE].to_vec());
-        let bits = builder.split_le(v[HASH_SIZE + num_args * STATEMENT_ARG_F_LEN], num_args * 2);
-        let args = (0..num_args)
-            .map(|i| StatementArgTarget {
-                elements: array::from_fn(|j| v[HASH_SIZE + i * STATEMENT_ARG_F_LEN + j]),
+        assert_eq!(packed.args.len(), num_args);
+        let bits = builder.split_le(packed.arg_kinds, num_args * STATEMENT_ARG_KIND_BITS);
+        let args = packed
+            .args
+            .iter()
+            .zip(bits.as_chunks::<STATEMENT_ARG_KIND_BITS>().0)
+            .map(|(elements, [present, key])| StatementArgTarget {
+                elements: *elements,
                 kind: ArgKindTarget {
-                    present: bits[2 * i],
-                    key: bits[2 * i + 1],
+                    present: *present,
+                    key: *key,
                 },
             })
             .collect();
         Self {
             pred: None,
-            pred_hash,
+            pred_hash: packed.pred_hash,
             args,
         }
     }
 
     pub fn hash(&self, builder: &mut CircuitBuilder) -> HashOutTarget {
-        let fields = self.hash_fields(builder);
-        builder.hash_n_to_hash_no_pad::<PoseidonHash>(fields)
+        self.pack(builder).hash(builder)
     }
 
     /// Asserts that the statement is well-formed:
@@ -1467,17 +1509,16 @@ pub trait CircuitBuilderPod<F: RichField + Extendable<D>, const D: usize> {
     /// materializes the selected row via a witness generator and constrains its hash. Cheaper than
     /// `vec_ref` when each entry has many fields, since random access runs only over the 4-field
     /// hashes. The caller is responsible for precomputing `ts_flattened` and `ts_hashes` once and
-    /// reusing the same slices across multiple lookups. Each row in `ts_flattened` must be the
-    /// exact field list whose hash is in `ts_hashes`. Returns the materialized row fields (for the
-    /// caller to decode) alongside the selected hash (already constrained equal to the hash of the
-    /// row fields) so callers that need to re-use the hash downstream can avoid re-computing it.
-    fn vec_ref_projected(
+    /// reusing the same slices across multiple lookups. Returns the materialized row alongside
+    /// the selected hash (already constrained equal to the row's hash) so callers that need to
+    /// re-use the hash downstream can avoid re-computing it.
+    fn vec_ref_projected<T: Flattenable>(
         &mut self,
         params: &Params,
         ts_flattened: &[Vec<Target>],
         ts_hashes: &[HashOutTarget],
         i: &IndexTarget,
-    ) -> (Vec<Target>, HashOutTarget);
+    ) -> (T, HashOutTarget);
     fn select_flattenable<T: Flattenable>(
         &mut self,
         params: &Params,
@@ -1933,27 +1974,26 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
         T::from_flattened(params, &matrix_row_ref(self, &flattened_ts, i))
     }
 
-    fn vec_ref_projected(
+    fn vec_ref_projected<T: Flattenable>(
         &mut self,
         params: &Params,
         ts_flattened: &[Vec<Target>],
         ts_hashes: &[HashOutTarget],
         i: &IndexTarget,
-    ) -> (Vec<Target>, HashOutTarget) {
+    ) -> (T, HashOutTarget) {
         assert_eq!(ts_flattened.len(), ts_hashes.len());
         let selected_hash = self.vec_ref(params, ts_hashes, i);
-        let row_len = ts_flattened.first().map_or(0, |row| row.len());
-        assert!(ts_flattened.iter().all(|row| row.len() == row_len));
-        let selected_flattened = self.add_virtual_targets(row_len);
+        let selected_flattened = self.add_virtual_targets(T::size(params));
         let selected_flattened_hash =
             self.hash_n_to_hash_no_pad::<PoseidonHash>(selected_flattened.clone());
         self.connect_hashes(selected_hash, selected_flattened_hash);
+        let result = T::from_flattened(params, &selected_flattened);
         self.add_simple_generator(TableGetGenerator::new(
             i.clone(),
             ts_flattened.to_vec(),
-            selected_flattened.clone(),
+            selected_flattened,
         ));
-        (selected_flattened, selected_hash)
+        (result, selected_hash)
     }
 
     fn vec_ref_small<T: Flattenable>(&mut self, params: &Params, ts: &[T], i: Target) -> T {
@@ -2604,10 +2644,10 @@ pub(crate) mod tests {
         assert_eq!(converted, 3);
     }
 
-    /// The in-circuit statement hash equals the native one, and `from_hash_fields` decodes the
-    /// hashed encoding back to the same statement.
+    /// The in-circuit statement hash equals the native one, and `unpack` decodes the hashed
+    /// encoding back to the same statement.
     #[test]
-    fn test_statement_hash_fields_circuit() -> Result<()> {
+    fn test_statement_packed_circuit() -> Result<()> {
         let config = CircuitConfig::standard_recursion_config();
         let mut builder = CircuitBuilder::<F, D>::new(config);
         let sts = kinds_test_statements();
@@ -2623,7 +2663,8 @@ pub(crate) mod tests {
                     .into_iter()
                     .map(|f| builder.constant(f))
                     .collect_vec();
-                let decoded = StatementTarget::from_hash_fields(&mut builder, &fields);
+                let packed = StatementPackedTarget::from_flattened(&Params::default(), &fields);
+                let decoded = StatementTarget::unpack(&mut builder, &packed);
                 builder.connect_flattenable(&decoded, &target);
                 target
             })
