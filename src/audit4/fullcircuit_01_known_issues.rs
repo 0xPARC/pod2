@@ -75,6 +75,7 @@ fn must_accept(name: &str, job: &Job, claimed: &[RawSt]) -> Attack {
 
 /// known: H2. `ReplaceValueWithEntry` writes an anchored key into a padding arg.
 #[test]
+#[should_panic(expected = "the issue is no longer present")]
 fn fullcircuit_known_h2_replace_fills_padding_args() {
     let fu = Job::first_universal();
     // Native statement: Lt(1,2) becomes Lt(1,2,d.e).
@@ -148,6 +149,7 @@ fn fullcircuit_known_h2_replace_fills_padding_args() {
 
 /// known: f07. A wildcard predicate bound to `None`.
 #[test]
+#[should_panic(expected = "the issue is no longer present")]
 fn fullcircuit_known_f07_wildcard_predicate_bound_to_none() {
     let fu = Job::first_universal();
     let none = Value::from(Predicate::Native(NP::None));
@@ -192,6 +194,7 @@ fn fullcircuit_known_f07_wildcard_predicate_bound_to_none() {
 /// known: f07, on the DO shape. `fin(2,3,1,9)` with `g = None` and an injected
 /// `None(2,3,1,9)`; no `allow(2,3,1,9)` exists (2 != 3).
 #[test]
+#[should_panic(expected = "the issue is no longer present")]
 fn fullcircuit_known_f07_do_shaped_statement() {
     let fu = Job::first_universal();
     let e = env();
@@ -217,6 +220,7 @@ fn fullcircuit_known_f07_do_shaped_statement() {
 /// known: f07 / G3. Injected statements go through recursion unchanged, anchored-key-shaped
 /// args included.
 #[test]
+#[should_panic(expected = "the issue is no longer present")]
 fn fullcircuit_known_g3_f07_injected_statements_survive_recursion() {
     let e = env();
     // P opens the intro pod's None(1337,4242) and Lt(fake.k, 3) (relabelled Intro(vd)).

@@ -253,11 +253,17 @@ fn evidence_open_input_statement() {
         .expect("copying the intro row keeps its predicate");
     let _ = false_root;
 
-    // Known (f07): a `None` statement of an intro pod keeps its args.
+    // Known (f07), now fixed: an intro pod's `None` statement with args is rejected (the args
+    // of a `None` statement must be `None`). It used to be imported with its args.
     let mut w = fx.base();
     w.openings[1] = fx.open(1, 1);
     w.is_pub = vec![false, true];
-    fx.run_expect_root(&w, &[RawSt::native(NP::None, &[lit(7), lit(8)])]);
+    let (_, proofs) = sts_tree(&[RawSt::native(NP::None, &[lit(7), lit(8)]).hash()]);
+    w.sts_mt_proofs = proofs;
+    assert!(
+        fx.h.run(&w).is_err(),
+        "an intro pod's None statement with args is rejected"
+    );
 
     // A main pod's statement is imported bit-identical, whatever it is: the circuit relies on
     // the vd set here. (A[2] is `Equal(1, 2)`; no real main pod could hold it.)

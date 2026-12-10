@@ -132,9 +132,10 @@ fn holds_batch(params: &Params) -> frontend::Result<CustomPredicateRef> {
 /// PoC: `?P(?a, ?b)` is satisfied in-circuit by the hardcoded `None` statement, binding
 /// `P = hash(None), a = b = 0`. The native check rejects the same deduction (arity 2 != 0).
 #[test]
-fn poc_wildcard_pred_template_matches_none_statement() -> frontend::Result<()> {
+#[should_panic(expected = "was set twice with different values")]
+fn poc_wildcard_pred_template_matches_none_statement() {
     let params = Params::default();
-    let cpr = holds_batch(&params)?;
+    let cpr = holds_batch(&params).unwrap();
     let none_pred_val = Value::from(Predicate::Native(NativePredicate::None).hash());
     let zero = Value::from(EMPTY_VALUE);
     let args = vec![none_pred_val.clone(), zero.clone(), zero.clone()];
@@ -154,7 +155,6 @@ fn poc_wildcard_pred_template_matches_none_statement() -> frontend::Result<()> {
     // Circuit accepts
     let out = mainpod::Statement::from(mw_st);
     custom_gadget_backend(&params, cpr, vec![mainpod::Statement::none()], args, out).unwrap();
-    Ok(())
 }
 
 /// PoC: the same template is satisfied by a `None` statement carrying arbitrary args, as injected
@@ -205,7 +205,8 @@ fn poc_intro_normalization_keeps_none_with_args() -> Result<()> {
     let raw = builder.add_virtual_statement(false);
     let vd_hash = builder.add_virtual_hash();
     let is_intro = builder._true();
-    let st = normalize_statement_circuit(&params, &mut builder, &raw, is_intro, &vd_hash);
+    let is_none = raw.pred_is_none(&params, &mut builder);
+    let st = normalize_statement_circuit(&params, &mut builder, &raw, is_intro, is_none, &vd_hash);
     let expected = builder.add_virtual_statement(false);
     builder.connect_flattenable(&st, &expected);
 

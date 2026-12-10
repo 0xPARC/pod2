@@ -5,9 +5,10 @@
 //! run on the real MainPod inner circuit with raw witnesses (see [`super::table_harness`]).
 //!
 //! The statement table holds 11 honestly justified rows: `Contains` rows (one with a zero key,
-//! one with a zero value), `Equal` / `Lt` rows with literal and entry args, and one row made with
-//! the known H2 trick (`Lt(5, 7, d["e"])`). The row under test is row 12. For each of several
-//! thousand pseudo-random cases the test picks
+//! one with a zero value), and `Equal` / `Lt` rows with literal and entry args. (Before the
+//! argument-kind encoding, row 11 was made with the known H2 trick, `Lt(5, 7, d["e"])`; the
+//! circuit now rejects it, so row 11 is `Lt(5, d["j"])`.) The row under test is row 12. For
+//! each of several thousand pseudo-random cases the test picks
 //!
 //! - an op type (all native codes, unused codes, wrong prefixes),
 //! - op-arg indices into the table and an aux index,
@@ -21,12 +22,14 @@
 //!   *ReplaceValueWithEntry*; plus Contains / Sum / Product / Max / Hash so that every branch of
 //!   the `any(op_checks)` combination is exercised;
 //! - an entry operand is only resolved through a `Contains(root, key, value)` row with three
-//!   literal args and a nonzero key, and the output arg must be exactly `(root, key)`.
+//!   literal args, and the output arg must be exactly the anchored key `(root, key)`. Arguments
+//!   carry their kind (`None`, literal, anchored key), so a zero key needs no special case:
+//!   `Key(root, 0)` is a different argument from the literal `root`.
 //!
 //! The test fails if the circuit accepts anything the model rejects, or rejects anything the
-//! model accepts. The only tolerated difference is the known H2 behaviour (padding slots count
-//! as the value 0, and extra args of a source row are ignored), which the model classifies
-//! separately (`Verdict::KnownH2`) and the test counts.
+//! model accepts. The model still classifies the known H2 behaviour (padding slots count as the
+//! value 0, and extra args of a source row are ignored) separately (`Verdict::KnownH2`); since
+//! the argument-kind encoding the test requires that no case is accepted only through it.
 //!
 //! A second test sweeps **every** op type `(prefix, code)` with `prefix` in `0..=5` and `code`
 //! in `0..=24` or `1001..=1014` against false, malformed and true statements, to show that a row
@@ -145,10 +148,10 @@ fn fixture() -> Fixture {
             RawSt::native(NP::LtEq, &[lit(int(5)), lit(int(5))]),
             RawOp::native(NO::LtEqFromEntries, &[], 0),
         ),
-        // 11: Lt(5, 7, d["e"]): the known H2 row (padding slot 2 replaced by an entry)
+        // 11: Lt(5, d["j"])
         (
-            RawSt::native(NP::Lt, &[lit(int(5)), lit(int(7)), ak("e")]),
-            RawOp::native(NO::ReplaceValueWithEntry, &[0, 0, 2, 0, 0, 6], 0),
+            RawSt::native(NP::Lt, &[lit(int(5)), ak("j")]),
+            RawOp::native(NO::LtFromEntries, &[0, 8], 0),
         ),
     ];
     h.run(&w).expect("the base table is accepted");
@@ -254,18 +257,17 @@ fn model_with(fx: &Fixture, st: &RawSt, op: &RawOp, strict: bool) -> bool {
     if op.op_type[0] != F::ONE {
         return false;
     }
-    // `Contains(root, key, value)` usable as an entry: three literal args, nonzero key.
+    // `Contains(root, key, value)` usable as an entry: three literal args.
     let entry = |e: &RawSt| -> Option<(RawArg, RawValue)> {
         (e.is_native(NP::Contains)
             && e.args[..3].iter().all(|a| a.is_value())
-            && (!strict || tail_none(e, 3))
-            && e.args[1].first() != RAW0)
-            .then(|| {
-                (
-                    RawArg::ak(e.args[0].first(), e.args[1].first()),
-                    e.args[2].first(),
-                )
-            })
+            && (!strict || tail_none(e, 3)))
+        .then(|| {
+            (
+                RawArg::ak(e.args[0].first(), e.args[1].first()),
+                e.args[2].first(),
+            )
+        })
     };
     // Value of operand `i` of a `...FromEntries` operation.
     let resolve = |i: usize| -> Option<RawValue> {
@@ -591,6 +593,8 @@ fn differential(seed: u64, n: usize) {
     );
     // The generator must reach both sides often enough for the comparison to mean something.
     assert!(accepted > n / 10 && rejected > n / 10);
+    // H2 is fixed by the argument-kind encoding: nothing is accepted only through it.
+    assert_eq!(known_h2, 0, "accepted only through the known H2 behaviour");
 }
 
 #[test]

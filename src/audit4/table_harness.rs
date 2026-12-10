@@ -63,38 +63,50 @@ pub(crate) fn int(x: i64) -> RawValue {
 
 pub(crate) const RAW0: RawValue = RawValue([F::ZERO; 4]);
 
-/// A statement argument as the circuit sees it: 8 field elements.
+/// A statement argument as the circuit sees it: 8 field elements and the two kind bits
+/// `(present, key)`: `None` is `(0, 0)`, a literal `(1, 0)`, an anchored key `(1, 1)`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub(crate) struct RawArg(pub [F; 8]);
+pub(crate) struct RawArg(pub [F; 8], pub [bool; 2]);
 
 impl RawArg {
     pub fn none() -> Self {
-        Self([F::ZERO; 8])
+        Self([F::ZERO; 8], [false, false])
     }
     pub fn lit(v: RawValue) -> Self {
-        Self::ak(v, RAW0)
+        let mut e = [F::ZERO; 8];
+        e[..4].copy_from_slice(&v.0);
+        Self(e, [true, false])
     }
     pub fn ak(root: RawValue, key: RawValue) -> Self {
         let mut e = [F::ZERO; 8];
         e[..4].copy_from_slice(&root.0);
         e[4..].copy_from_slice(&key.0);
-        Self(e)
+        Self(e, [true, true])
+    }
+    /// Values for the argument's targets in the order [`Harness::targets`] lists them: the 8
+    /// elements, then the kind bits. `targets` walks the serialized target, whose object keys
+    /// `serde_json` sorts, so the kind comes as `key`, then `present`.
+    pub fn fields(&self) -> Vec<F> {
+        let [present, key] = self.1;
+        self.0
+            .iter()
+            .copied()
+            .chain([F::from_bool(key), F::from_bool(present)])
+            .collect()
     }
     pub fn first(&self) -> RawValue {
         RawValue(self.0[..4].try_into().unwrap())
     }
-    pub fn second(&self) -> RawValue {
-        RawValue(self.0[4..].try_into().unwrap())
-    }
     pub fn is_value(&self) -> bool {
-        self.second() == RAW0
+        self.1 == [true, false]
     }
     pub fn is_none(&self) -> bool {
         *self == Self::none()
     }
 }
 
-/// A statement as the circuit sees it: the predicate hash and 5 args (44 field elements).
+/// A statement as the circuit sees it: the predicate hash and 5 args. Its hashed encoding has
+/// 45 field elements: the predicate hash, the 40 argument elements and the packed kind bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct RawSt {
     pub pred: [F; 4],
@@ -124,9 +136,16 @@ impl RawSt {
         self.pred == Predicate::Native(p).hash().0
     }
     pub fn flatten(&self) -> Vec<F> {
+        let kinds = self
+            .args
+            .iter()
+            .flat_map(|a| a.1)
+            .enumerate()
+            .fold(0u64, |acc, (i, b)| acc | ((b as u64) << i));
         self.pred
             .into_iter()
             .chain(self.args.iter().flat_map(|a| a.0))
+            .chain([F::from_canonical_u64(kinds)])
             .collect()
     }
     pub fn hash(&self) -> Hash {
@@ -374,7 +393,7 @@ impl Harness {
         set(self.targets("vds_root"), &w.vds_root.0);
         for (i, (st, op)) in w.rows.iter().enumerate() {
             set(self.targets(&format!("statements/{i}/pred_hash")), &st.pred);
-            let args: Vec<F> = st.args.iter().flat_map(|a| a.0).collect();
+            let args: Vec<F> = st.args.iter().flat_map(|a| a.fields()).collect();
             set(self.targets(&format!("statements/{i}/args")), &args);
             set(
                 self.targets(&format!("operations/{i}/op_type")),
@@ -413,7 +432,7 @@ impl Harness {
                 self.targets(&format!("{base}/raw_statement/pred")),
                 &o.raw_pred,
             );
-            let args: Vec<F> = o.raw_args.iter().flat_map(|a| a.0).collect();
+            let args: Vec<F> = o.raw_args.iter().flat_map(|a| a.fields()).collect();
             set(self.targets(&format!("{base}/raw_statement/args")), &args);
         }
         // The raw statement's pred_hash is computed in-circuit from `pred`: drop the honest value.

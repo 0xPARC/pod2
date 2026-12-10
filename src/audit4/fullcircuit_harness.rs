@@ -301,12 +301,15 @@ pub(crate) const NARGS: usize = BASE_PARAMS.max_statement_args;
 pub(crate) type ArgF = [F; 8];
 
 /// A statement as the circuit sees it: 8 predicate fields (only meaningful for open-input rows,
-/// where the circuit hashes them), the 4-element predicate hash, and 5 args of 8 elements.
+/// where the circuit hashes them), the 4-element predicate hash, 5 args of 8 elements, and the
+/// kind of each arg as `[present, key]` (`None` `[0, 0]`, literal `[1, 0]`, anchored key
+/// `[1, 1]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RawSt {
     pub pred: [F; 8],
     pub pred_hash: [F; 4],
     pub args: [ArgF; NARGS],
+    pub kinds: [[bool; 2]; NARGS],
 }
 
 pub(crate) fn pred_hash(p: &Predicate) -> [F; 4] {
@@ -364,24 +367,39 @@ impl RawSt {
             args,
         )
     }
+    /// The given args are present; an arg with a nonzero key half is an anchored key, any other
+    /// a literal. (So an anchored key with key 0 can't be written this way.)
     pub(crate) fn from_pred_fields(pred: [F; 8], args: &[ArgF]) -> Self {
         assert!(args.len() <= NARGS);
         let mut a = [ARG_NONE; NARGS];
         a[..args.len()].copy_from_slice(args);
+        let mut kinds = [[false; 2]; NARGS];
+        for (k, arg) in kinds.iter_mut().zip(args) {
+            *k = [true, arg[4..].iter().any(|x| *x != F::ZERO)];
+        }
         Self {
             pred,
             pred_hash: hash_fields(&pred).0,
             args: a,
+            kinds,
         }
     }
     pub(crate) fn none() -> Self {
         Self::native(NativePredicate::None, &[])
     }
+    /// The hashed encoding: predicate hash, the 40 arg elements and the packed kind bits.
     pub(crate) fn flatten(&self) -> Vec<F> {
+        let kinds = self
+            .kinds
+            .iter()
+            .flatten()
+            .enumerate()
+            .fold(0u64, |acc, (i, b)| acc | ((*b as u64) << i));
         self.pred_hash
             .iter()
             .chain(self.args.iter().flatten())
             .copied()
+            .chain([F::from_canonical_u64(kinds)])
             .collect()
     }
     pub(crate) fn hash(&self) -> Hash {
@@ -394,6 +412,7 @@ impl RawSt {
         }
         let mut s = Self::intro(vd_hash, &[]);
         s.args = self.args;
+        s.kinds = self.kinds;
         s
     }
     /// With another arg list, same predicate.
@@ -405,7 +424,12 @@ impl RawSt {
 impl From<&mainpod::Statement> for RawSt {
     fn from(st: &mainpod::Statement) -> Self {
         let args = st.1.iter().map(arg_fields).collect_vec();
-        Self::new(&st.0, &args)
+        let mut raw = Self::new(&st.0, &args);
+        for (k, arg) in raw.kinds.iter_mut().zip(&st.1) {
+            let (present, key) = arg.kind_bits();
+            *k = [present, key];
+        }
+        raw
     }
 }
 
@@ -1018,8 +1042,16 @@ impl Job {
             let pred = t.raw_statement.pred().expect("open rows have a predicate");
             pw.set_target_arr(&pred.elements, &o.raw.pred)
                 .map_err(err)?;
-            for (ta, a) in t.raw_statement.args.iter().zip_eq(&o.raw.args) {
+            for ((ta, a), k) in t
+                .raw_statement
+                .args
+                .iter()
+                .zip_eq(&o.raw.args)
+                .zip_eq(&o.raw.kinds)
+            {
                 pw.set_target_arr(&ta.elements, a).map_err(err)?;
+                pw.set_bool_target(ta.kind.present, k[0]).map_err(err)?;
+                pw.set_bool_target(ta.kind.key, k[1]).map_err(err)?;
             }
         }
         assert_eq!(self.pods.len(), e.rec.proofs_targ.len());

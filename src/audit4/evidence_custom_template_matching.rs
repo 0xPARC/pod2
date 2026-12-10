@@ -19,7 +19,12 @@
 //! - AND: all 5 instantiated templates equal op args `0..5`; OR: at least one does;
 //! - the output is `Custom(id, index)` applied to the first `args_len` wildcards, `None` after.
 //!
-//! For 260 random cases (honest instantiations and seven kinds of mutation) the circuit accepts
+//! Statements are compared in their circuit layout: the predicate hash, then per argument its 8
+//! elements and its two kind bits (`present`, `key`): `None` is `(0, 0)`, a literal or wildcard
+//! value `(1, 0)` and an anchored key `(1, 1)`. An operand whose kind fields aren't bits is
+//! rejected (they are boolean-checked).
+//!
+//! For 600 random cases (honest instantiations and seven kinds of mutation) the circuit accepts
 //! exactly when the model does, and the statement / operation type it outputs are the model's.
 //! Dedicated cases check that a non-boolean conjunction flag and `args_len > 5` are rejected.
 //!
@@ -56,7 +61,8 @@ const N_TMPL: usize = 5; // max_custom_predicate_arity
 const N_ARGS: usize = 5; // max_statement_args
 const N_WC: usize = 8; // max_custom_predicate_wildcards (default params)
 const N_OP_ARGS: usize = 6; // max_operation_args
-const ST_LEN: usize = 4 + N_ARGS * 8;
+const ARG_LEN: usize = 8 + 2; // elements + kind bits
+const ST_LEN: usize = 4 + N_ARGS * ARG_LEN;
 
 type V = [F; 4];
 
@@ -152,14 +158,16 @@ pub(super) fn model_tmpl(t: &RawTmpl, wc: &[V; N_WC]) -> Option<[F; ST_LEN]> {
     };
     st[..4].copy_from_slice(&pred_hash);
     for (j, a) in t.args.iter().enumerate() {
-        let (first, second): (V, V) = match a[0].to_canonical_u64() {
-            1 => ([a[1], a[2], a[3], a[4]], [F::ZERO; 4]),
-            2 => (wc[idx(a[1])?], [a[5], a[6], a[7], a[8]]),
-            3 => (wc[idx(a[1])?], [F::ZERO; 4]),
-            _ => ([F::ZERO; 4], [F::ZERO; 4]),
+        let (first, second, kind): (V, V, [F; 2]) = match a[0].to_canonical_u64() {
+            1 => ([a[1], a[2], a[3], a[4]], [F::ZERO; 4], [F::ONE, F::ZERO]),
+            2 => (wc[idx(a[1])?], [a[5], a[6], a[7], a[8]], [F::ONE, F::ONE]),
+            3 => (wc[idx(a[1])?], [F::ZERO; 4], [F::ONE, F::ZERO]),
+            _ => ([F::ZERO; 4], [F::ZERO; 4], [F::ZERO; 2]),
         };
-        st[4 + 8 * j..8 + 8 * j].copy_from_slice(&first);
-        st[8 + 8 * j..12 + 8 * j].copy_from_slice(&second);
+        let o = 4 + ARG_LEN * j;
+        st[o..o + 4].copy_from_slice(&first);
+        st[o + 4..o + 8].copy_from_slice(&second);
+        st[o + 8..o + 10].copy_from_slice(&kind);
     }
     Some(st)
 }
@@ -173,6 +181,16 @@ pub(super) fn model(case: &RawCase) -> Option<Vec<F>> {
     };
     let args_len = case.args_len.to_canonical_u64();
     if args_len > N_ARGS as u64 {
+        return None;
+    }
+    let kinds_are_bits = case.op_args.iter().all(|st| {
+        (0..N_ARGS).all(|j| {
+            st[4 + ARG_LEN * j + 8..4 + ARG_LEN * (j + 1)]
+                .iter()
+                .all(|b| b.to_canonical_u64() <= 1)
+        })
+    });
+    if !kinds_are_bits {
         return None;
     }
     let mut matches = Vec::new();
@@ -199,12 +217,14 @@ pub(super) fn model(case: &RawCase) -> Option<Vec<F>> {
     ];
     let mut out = hash_fields(&pred_fields).0.to_vec();
     for i in 0..N_ARGS {
-        if (i as u64) < args_len {
+        let present = (i as u64) < args_len;
+        if present {
             out.extend(case.wc[i]);
         } else {
             out.extend([F::ZERO; 4]);
         }
         out.extend([F::ZERO; 4]);
+        out.extend([F::from_bool(present), F::ZERO]);
     }
     out.extend(&pred_fields[..6]);
     Some(out)
@@ -319,8 +339,10 @@ fn gen_case(rng: &mut ChaCha20Rng) -> RawCase {
         .iter()
         .map(|t| model_tmpl(t, &wc).expect("indices in range"))
         .collect();
-    op_args.push(std::array::from_fn(|_| {
-        F::from_canonical_u64(rng.gen_range(0..5))
+    // Its kind fields must still be bits.
+    op_args.push(std::array::from_fn(|k| {
+        let is_kind = k >= 4 && (k - 4) % ARG_LEN >= 8;
+        F::from_canonical_u64(rng.gen_range(0..if is_kind { 2 } else { 5 }))
     }));
 
     let mut case = RawCase {
@@ -395,7 +417,7 @@ fn evidence_custom_gadget_matches_reference_model() {
     let mut rng = ChaCha20Rng::seed_from_u64(0xC057_0401);
     let (mut accepted, mut rejected, mut or_accepted, mut and_rejected) = (0, 0, 0, 0);
     let mut skipped = 0;
-    for i in 0..260 {
+    for i in 0..600 {
         let case = gen_case(&mut rng);
         if case.tmpls.iter().any(|t| model_tmpl(t, &case.wc).is_none()) {
             // A mutation produced a wildcard index >= 8. plonky2's random-access witness

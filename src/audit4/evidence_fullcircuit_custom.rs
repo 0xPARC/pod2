@@ -162,8 +162,10 @@ pub(crate) fn write_custom(
     for (k, r) in op_rows.iter().enumerate() {
         let raw = job.row(*r);
         job.ov_slice(&t.op_args[k].pred_hash().elements, &raw.pred_hash);
-        for (ta, a) in t.op_args[k].args.iter().zip(&raw.args) {
+        for ((ta, a), kind) in t.op_args[k].args.iter().zip(&raw.args).zip(&raw.kinds) {
             job.ov_slice(&ta.elements, a);
+            job.ov(ta.kind.present.target, F::from_bool(kind[0]));
+            job.ov(ta.kind.key.target, F::from_bool(kind[1]));
         }
     }
     st

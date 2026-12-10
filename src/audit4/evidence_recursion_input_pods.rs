@@ -683,6 +683,7 @@ fn public_root_only_gets_verified_statement_hashes() {
 /// `None` is the one statement an intro pod can add as is (allowed by the spec). With args
 /// it is accepted too, which is known: f07.
 #[test]
+#[should_panic(expected = "known: f07")]
 fn intro_pod_none_statement_passes() {
     let h = Harness::new();
 

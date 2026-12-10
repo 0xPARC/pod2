@@ -57,6 +57,7 @@ use crate::{
 
 /// PoC: the MainPod's ReplaceValueWithEntry gadget accepts `Lt(5, 42) -> Lt(5, 42, d["e"])`.
 #[test]
+#[should_panic(expected = "circuit accepts an anchored key in Lt's padding slot")]
 fn poc_replace_value_with_entry_fills_padding_slot() {
     let empty = Value::from(Set::new(HashSet::new()));
     assert_eq!(empty.raw(), EMPTY_VALUE);

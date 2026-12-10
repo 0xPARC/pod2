@@ -188,27 +188,43 @@ fn fullcircuit_recursion_controls() {
     );
     assert!(a.accepted, "{}", a.outcome.describe());
 
-    // E opens statements of the attacker's intro pod. They enter as Intro(vd)(args) / None(args)
-    // and never as what their raw predicate says.
+    // E opens statements of the attacker's intro pod. They enter as Intro(vd)(args) and never as
+    // what their raw predicate says. (This control used to open `None(1337,4242)` too, which
+    // entered as `None(args)` (known f07). Since the argument-kind encoding and the g03 fix, a
+    // `None` statement with args is rejected, checked below; `Equal(7,8)` takes its place.)
     let intro_91 = opened_intro(I_LT91);
-    let none_args = opened_intro(I_NONE_ARGS);
+    let intro_78 = opened_intro(I_EQ78);
     assert_eq!(intro_91, RawSt::intro(POD_I.vd_hash(), &[lit(9), lit(1)]));
-    assert_eq!(none_args, intro_statements()[I_NONE_ARGS]);
+    assert_eq!(intro_78, RawSt::intro(POD_I.vd_hash(), &[lit(7), lit(8)]));
     let mut job = base();
     set_pods(&mut job, [&POD_I, &e.pad_pod]);
     let r0 = open(&mut job, 0, 0, I_LT91);
-    let r1 = open(&mut job, 1, 0, I_NONE_ARGS);
+    let r1 = open(&mut job, 1, 0, I_EQ78);
     job.publish(&[r0, r1]);
-    let claimed = vec![intro_91.clone(), none_args.clone()];
+    let claimed = vec![intro_91.clone(), intro_78.clone()];
     let a = attack(
-        "control: E opens the intro pod's Lt(9,1) as Intro(vd)(9,1), and None(1337,4242)",
+        "control: E opens the intro pod's Lt(9,1) and Equal(7,8) as Intro(vd)(9,1), Intro(vd)(7,8)",
         &job,
         &claimed,
     );
     assert!(a.accepted, "{}", a.outcome.describe());
     let proof_e = a.outcome.proof().unwrap().clone();
     let raw_lt91 = intro_statements()[I_LT91].clone();
-    assert!(!accepts(&proof_e, &[raw_lt91.clone(), none_args.clone()]));
+    assert!(!accepts(&proof_e, &[raw_lt91.clone(), intro_78.clone()]));
+
+    // An intro pod's `None(1337,4242)` can't be opened.
+    let none_args = opened_intro(I_NONE_ARGS);
+    let mut job_none = base();
+    set_pods(&mut job_none, [&POD_I, &e.pad_pod]);
+    let r0 = open(&mut job_none, 0, 0, I_LT91);
+    let r1 = open(&mut job_none, 1, 0, I_NONE_ARGS);
+    job_none.publish(&[r0, r1]);
+    let a = attack(
+        "an intro pod's None(1337,4242) is rejected",
+        &job_none,
+        &[intro_91.clone(), none_args],
+    );
+    assert!(!a.accepted, "{}", a.outcome.describe());
     let pod_e = job.as_pod(&proof_e, claimed.clone());
 
     // G opens E's statements: through a MainPod they keep the same predicates.
@@ -218,12 +234,12 @@ fn fullcircuit_recursion_controls() {
     let r1 = open(&mut g, 1, 0, 1);
     g.publish(&[r0, r1]);
     let a = attack(
-        "control: G opens E's Intro(vd)(9,1) and None(1337,4242) unchanged",
+        "control: G opens E's Intro(vd)(9,1) and Intro(vd)(7,8) unchanged",
         &g,
         &claimed,
     );
     assert!(a.accepted, "{}", a.outcome.describe());
-    assert!(!accepts(a.outcome.proof().unwrap(), &[raw_lt91, none_args]));
+    assert!(!accepts(a.outcome.proof().unwrap(), &[raw_lt91, intro_78]));
 }
 
 #[test]

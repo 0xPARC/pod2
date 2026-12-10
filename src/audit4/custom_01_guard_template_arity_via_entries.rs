@@ -182,6 +182,9 @@ fn lit(v: &Value) -> ValueRef {
 /// dict's `chain_start` and `chain_end` hold the empty value. Everything happens in MainPod
 /// gadgets; no intro pod is involved.
 #[test]
+#[should_panic(
+    expected = "circuit turns two_arg(obj, sh) into two_arg(obj, sh, tx.chain_start, tx.chain_end)"
+)]
 fn poc_two_arg_statement_meets_entry_form_guard_template() {
     let params = Params::default();
     let b = batch(&params);
@@ -340,6 +343,7 @@ fn poc_two_arg_statement_meets_entry_form_guard_template() {
 /// `guard(obj, state_header, cs, ce)` only with `cs = ce = {}`. With real chain values it
 /// doesn't, and a statement of a predicate with the template's arity is needed.
 #[test]
+#[should_panic(expected = "assertion failed: run(&empty, &empty)")]
 fn poc_two_arg_statement_meets_literal_guard_template_only_with_empty_chain() {
     let params = Params::default();
     let b = batch(&params);
