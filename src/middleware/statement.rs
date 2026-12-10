@@ -16,6 +16,34 @@ use crate::middleware::{
 
 pub const STATEMENT_ARG_F_LEN: usize = 8;
 
+/// Number of bits used to encode the kind of one statement argument.
+pub const STATEMENT_ARG_KIND_BITS: usize = 2;
+
+/// Packs the kinds of the statement arguments into one field element.
+///
+/// Argument `i` contributes two bits: `present` at bit `2i` and `key` at bit `2i + 1`:
+/// - `None` => `(0, 0)`
+/// - `Literal` => `(1, 0)`
+/// - `Key` => `(1, 1)`
+///
+/// Missing trailing arguments (up to `max_statement_args`) are `None`. The kinds are what
+/// distinguishes `None` from `Literal(0)` and `Key(root, 0)` from `Literal(root)`, which share
+/// their 8-element encodings.
+pub fn statement_arg_kinds_field<'a>(args: impl IntoIterator<Item = &'a StatementArg>) -> F {
+    let mut kinds: u64 = 0;
+    for (i, arg) in args
+        .into_iter()
+        .chain(iter::repeat(&StatementArg::None))
+        .take(Params::max_statement_args())
+        .enumerate()
+    {
+        let (present, key) = arg.kind_bits();
+        kinds |= (present as u64) << (STATEMENT_ARG_KIND_BITS * i);
+        kinds |= (key as u64) << (STATEMENT_ARG_KIND_BITS * i + 1);
+    }
+    F::from_canonical_u64(kinds)
+}
+
 #[derive(Clone, Copy, Debug, FromRepr, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum NativePredicate {
     None = 0,  // Always true
@@ -499,11 +527,15 @@ impl Statement {
 }
 
 impl ToFields for Statement {
+    /// Encoding: `[pred_hash] ‖ [arg_0] ‖ … ‖ [arg_{n-1}] ‖ kinds`, with the args padded with
+    /// `None` up to `max_statement_args` and `kinds` from [`statement_arg_kinds_field`].
     fn to_fields(&self) -> Vec<F> {
+        let args = self.args();
         let predicate_hash = hash_fields(&self.predicate().to_fields());
         let mut fields = predicate_hash.0.to_vec();
-        fields.extend(self.args().iter().flat_map(|arg| arg.to_fields()));
-        fields.resize_with(Params::statement_size(), || F::ZERO);
+        fields.extend(args.iter().flat_map(|arg| arg.to_fields()));
+        fields.resize_with(Params::statement_size() - 1, || F::ZERO);
+        fields.push(statement_arg_kinds_field(&args));
         fields
     }
 }
@@ -543,6 +575,14 @@ impl StatementArg {
     pub fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }
+    /// The `(present, key)` kind bits of this argument; see [`statement_arg_kinds_field`].
+    pub fn kind_bits(&self) -> (bool, bool) {
+        match self {
+            Self::None => (false, false),
+            Self::Literal(_) => (true, false),
+            Self::Key(_) => (true, true),
+        }
+    }
     pub fn literal(&self) -> Result<Value> {
         match self {
             Self::Literal(value) => Ok(value.clone()),
@@ -564,7 +604,7 @@ impl StatementArg {
 }
 
 impl ToFields for StatementArg {
-    /// Encoding:
+    /// Encoding (the argument kind is encoded separately, in the statement's kinds element):
     /// - None => `[0, 0, 0, 0, 0, 0, 0, 0]`
     /// - Literal(v) => `[[v], 0, 0, 0, 0]`
     /// - Key(root, key) => `[[root], [key]]`

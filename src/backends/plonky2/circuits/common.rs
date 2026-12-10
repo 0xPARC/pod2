@@ -41,7 +41,7 @@ use crate::{
         OperationType, Params, Predicate, PredicateOrWildcard, PredicateOrWildcardPrefix,
         PredicatePrefix, RawValue, StatementArg, StatementTmpl, StatementTmplArg,
         StatementTmplArgPrefix, ToFields, Value, BASE_PARAMS, EMPTY_VALUE, F, HASH_SIZE,
-        STATEMENT_ARG_F_LEN, VALUE_INT_TAG, VALUE_SIZE,
+        STATEMENT_ARG_F_LEN, STATEMENT_ARG_KIND_BITS, VALUE_INT_TAG, VALUE_SIZE,
     },
 };
 
@@ -107,59 +107,125 @@ impl ValueTarget {
     }
 }
 
+/// The kind of a statement argument, as two bits: `None` is `(0, 0)`, `Literal` is `(1, 0)` and
+/// `Key` is `(1, 1)`. See `middleware::statement_arg_kinds_field`.
+#[derive(Copy, Clone, Serialize, Deserialize)]
+pub struct ArgKindTarget {
+    pub present: BoolTarget,
+    pub key: BoolTarget,
+}
+
+impl ArgKindTarget {
+    pub fn constant(builder: &mut CircuitBuilder, present: bool, key: bool) -> Self {
+        Self {
+            present: builder.constant_bool(present),
+            key: builder.constant_bool(key),
+        }
+    }
+    pub fn none(builder: &mut CircuitBuilder) -> Self {
+        Self::constant(builder, false, false)
+    }
+    pub fn literal(builder: &mut CircuitBuilder) -> Self {
+        Self::constant(builder, true, false)
+    }
+    pub fn key(builder: &mut CircuitBuilder) -> Self {
+        Self::constant(builder, true, true)
+    }
+    /// True iff the kind is `Literal`.
+    pub fn is_literal(&self, builder: &mut CircuitBuilder) -> BoolTarget {
+        let not_key = builder.not(self.key);
+        builder.and(self.present, not_key)
+    }
+    /// True iff the kind is `Key`. A well-formed kind has `key => present`.
+    pub fn is_key(&self, builder: &mut CircuitBuilder) -> BoolTarget {
+        builder.and(self.present, self.key)
+    }
+    /// True iff the kind is `None`. A well-formed kind has `key => present`.
+    pub fn is_none(&self, builder: &mut CircuitBuilder) -> BoolTarget {
+        builder.not(self.present)
+    }
+    pub fn set_targets(&self, pw: &mut PartialWitness<F>, arg: &StatementArg) -> Result<()> {
+        let (present, key) = arg.kind_bits();
+        pw.set_bool_target(self.present, present)?;
+        pw.set_bool_target(self.key, key)?;
+        Ok(())
+    }
+}
+
+/// A statement argument: its 8-element encoding `[value | key]` and its kind.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct StatementArgTarget {
     #[serde(with = "serde_arrays")]
     pub elements: [Target; STATEMENT_ARG_F_LEN],
+    pub kind: ArgKindTarget,
 }
 
 impl Flattenable for StatementArgTarget {
+    /// The 8 elements followed by the two kind bits. This is the form used for comparisons and
+    /// selections, so that two arguments are only equal if their kinds are equal too.
     fn flatten(&self) -> Vec<Target> {
-        self.elements.to_vec()
+        self.elements
+            .iter()
+            .copied()
+            .chain([self.kind.present.target, self.kind.key.target])
+            .collect()
     }
     fn from_flattened(_params: &Params, vs: &[Target]) -> Self {
+        assert_eq!(vs.len(), STATEMENT_ARG_F_LEN + STATEMENT_ARG_KIND_BITS);
         Self {
-            elements: vs.try_into().expect("STATEMENT_ARG_F_LEN elements"),
+            elements: vs[..STATEMENT_ARG_F_LEN]
+                .try_into()
+                .expect("STATEMENT_ARG_F_LEN elements"),
+            // The flattened form of an argument is only ever built from an argument whose kind
+            // bits are booleans (selections and lookups preserve that).
+            kind: ArgKindTarget {
+                present: BoolTarget::new_unsafe(vs[STATEMENT_ARG_F_LEN]),
+                key: BoolTarget::new_unsafe(vs[STATEMENT_ARG_F_LEN + 1]),
+            },
         }
     }
     fn size(_params: &Params) -> usize {
-        STATEMENT_ARG_F_LEN
+        STATEMENT_ARG_F_LEN + STATEMENT_ARG_KIND_BITS
     }
 }
 
 impl StatementArgTarget {
     pub fn set_targets(&self, pw: &mut PartialWitness<F>, arg: &StatementArg) -> Result<()> {
-        Ok(pw.set_target_arr(&self.elements, &arg.to_fields())?)
+        pw.set_target_arr(&self.elements, &arg.to_fields())?;
+        self.kind.set_targets(pw, arg)
     }
 
-    pub fn new(first: ValueTarget, second: ValueTarget) -> Self {
+    pub fn new(first: ValueTarget, second: ValueTarget, kind: ArgKindTarget) -> Self {
         let elements: Vec<_> = first.elements.into_iter().chain(second.elements).collect();
         StatementArgTarget {
             elements: elements.try_into().expect("size STATEMENT_ARG_F_LEN"),
+            kind,
         }
     }
 
     pub fn none(builder: &mut CircuitBuilder) -> Self {
         let empty = builder.constant_value(EMPTY_VALUE);
-        Self::new(empty, empty)
+        let kind = ArgKindTarget::none(builder);
+        Self::new(empty, empty, kind)
     }
 
     pub fn literal(builder: &mut CircuitBuilder, value: &ValueTarget) -> Self {
         let empty = builder.constant_value(EMPTY_VALUE);
-        Self::new(*value, empty)
+        let kind = ArgKindTarget::literal(builder);
+        Self::new(*value, empty, kind)
     }
 
     pub fn anchored_key(
-        _builder: &mut CircuitBuilder,
+        builder: &mut CircuitBuilder,
         dict: &ValueTarget,
         key: &ValueTarget,
     ) -> Self {
-        Self::new(*dict, *key)
+        let kind = ArgKindTarget::key(builder);
+        Self::new(*dict, *key, kind)
     }
 
     pub fn wildcard_literal(builder: &mut CircuitBuilder, value: &ValueTarget) -> Self {
-        let empty = builder.constant_value(EMPTY_VALUE);
-        Self::new(*value, empty)
+        Self::literal(builder, value)
     }
 
     /// StatementArgTarget to ValueTarget coercion. Make sure to check
@@ -167,10 +233,6 @@ impl StatementArgTarget {
     /// first!
     pub fn as_value(&self) -> ValueTarget {
         ValueTarget::from_slice(&self.elements[..VALUE_SIZE])
-    }
-
-    fn size(_params: &Params) -> usize {
-        STATEMENT_ARG_F_LEN
     }
 }
 
@@ -227,8 +289,84 @@ impl StatementTarget {
         Self::new_with_pred(builder, params, pred, args)
     }
 
+    /// The packed argument kinds: bit `2i` is `present` and bit `2i + 1` is `key` of argument
+    /// `i`. Same as `middleware::statement_arg_kinds_field`.
+    pub fn arg_kinds_field(&self, builder: &mut CircuitBuilder) -> Target {
+        let bits = self
+            .args
+            .iter()
+            .flat_map(|arg| [arg.kind.present, arg.kind.key])
+            .collect_vec();
+        builder.le_sum(bits.iter())
+    }
+
+    /// The statement's field encoding, the one that is hashed:
+    /// `pred_hash ‖ arg_0 ‖ … ‖ arg_4 ‖ arg_kinds_field`, `Params::statement_size()` elements.
+    pub fn hash_fields(&self, builder: &mut CircuitBuilder) -> Vec<Target> {
+        let kinds = self.arg_kinds_field(builder);
+        self.pred_hash
+            .elements
+            .iter()
+            .chain(self.args.iter().flat_map(|a| &a.elements))
+            .copied()
+            .chain(iter::once(kinds))
+            .collect()
+    }
+
+    /// Inverse of [`Self::hash_fields`]. Decomposing the kinds element into bits constrains the
+    /// bits to be booleans and the element to be below `2^10`.
+    pub fn from_hash_fields(builder: &mut CircuitBuilder, v: &[Target]) -> Self {
+        assert_eq!(v.len(), Params::statement_size());
+        let num_args = Params::max_statement_args();
+        let pred_hash = HashOutTarget::from_vec(v[..HASH_SIZE].to_vec());
+        let bits = builder.split_le(v[HASH_SIZE + num_args * STATEMENT_ARG_F_LEN], num_args * 2);
+        let args = (0..num_args)
+            .map(|i| StatementArgTarget {
+                elements: array::from_fn(|j| v[HASH_SIZE + i * STATEMENT_ARG_F_LEN + j]),
+                kind: ArgKindTarget {
+                    present: bits[2 * i],
+                    key: bits[2 * i + 1],
+                },
+            })
+            .collect();
+        Self {
+            pred: None,
+            pred_hash,
+            args,
+        }
+    }
+
     pub fn hash(&self, builder: &mut CircuitBuilder) -> HashOutTarget {
-        builder.hash_n_to_hash_no_pad::<PoseidonHash>(self.flatten())
+        let fields = self.hash_fields(builder);
+        builder.hash_n_to_hash_no_pad::<PoseidonHash>(fields)
+    }
+
+    /// Asserts that the statement is well-formed:
+    /// - every kind is valid: `key => present`;
+    /// - the present arguments are a prefix: `present[i + 1] => present[i]`;
+    /// - padding is canonical: a `None` argument is all zeros and a `Literal` has a zero key half.
+    ///
+    /// Statements built by the circuit are well-formed by construction; this is for statements
+    /// that come from a witness without being derived (e.g. statements opened from input pods).
+    pub fn assert_well_formed(&self, builder: &mut CircuitBuilder) {
+        for (i, arg) in self.args.iter().enumerate() {
+            let not_present = builder.not(arg.kind.present);
+            // key => present
+            builder.conditional_assert_zero(arg.kind.key.target, not_present.target);
+            // None => all zeros
+            for element in &arg.elements {
+                builder.conditional_assert_zero(not_present.target, *element);
+            }
+            // Literal => zero key half
+            let is_literal = arg.kind.is_literal(builder);
+            for element in &arg.elements[VALUE_SIZE..] {
+                builder.conditional_assert_zero(is_literal.target, *element);
+            }
+            // present[i + 1] => present[i]
+            if let Some(next) = self.args.get(i + 1) {
+                builder.conditional_assert_zero(next.kind.present.target, not_present.target);
+            }
+        }
     }
 
     pub fn set_targets(&self, pw: &mut PartialWitness<F>, st: &Statement) -> Result<()> {
@@ -1105,16 +1243,18 @@ impl Flattenable for StatementTarget {
         self.pred_hash
             .flatten()
             .into_iter()
-            .chain(self.args.iter().flat_map(|a| &a.elements).cloned())
+            .chain(self.args.iter().flat_map(|a| a.flatten()))
             .collect()
     }
 
     fn from_flattened(params: &Params, v: &[Target]) -> Self {
         assert_eq!(v.len(), Self::size(params));
         let predicate_hash = HashOutTarget::from_flattened(params, &v[..HASH_SIZE]);
+        let arg_size = StatementArgTarget::size(params);
         let args = (0..Params::max_statement_args())
-            .map(|i| StatementArgTarget {
-                elements: array::from_fn(|j| v[HASH_SIZE + i * STATEMENT_ARG_F_LEN + j]),
+            .map(|i| {
+                let start = HASH_SIZE + i * arg_size;
+                StatementArgTarget::from_flattened(params, &v[start..start + arg_size])
             })
             .collect();
 
@@ -1278,7 +1418,7 @@ pub trait CircuitBuilderPod<F: RichField + Extendable<D>, const D: usize> {
     fn is_equal_slice(&mut self, xs: &[Target], ys: &[Target]) -> BoolTarget;
 
     // Convenience methods for checking values.
-    /// Checks whether `xs` is right-padded with 0s so as to represent a `Value`.
+    /// Checks whether the argument is a `Literal` (from its kind).
     fn statement_arg_is_value(&mut self, arg: &StatementArgTarget) -> BoolTarget;
 
     /// Checks whether `x` is an i64, which involves checking that it
@@ -1327,16 +1467,17 @@ pub trait CircuitBuilderPod<F: RichField + Extendable<D>, const D: usize> {
     /// materializes the selected row via a witness generator and constrains its hash. Cheaper than
     /// `vec_ref` when each entry has many fields, since random access runs only over the 4-field
     /// hashes. The caller is responsible for precomputing `ts_flattened` and `ts_hashes` once and
-    /// reusing the same slices across multiple lookups. Returns the materialized row alongside
-    /// the selected hash (already constrained equal to the row's hash) so callers that need to
-    /// re-use the hash downstream can avoid re-computing it.
-    fn vec_ref_projected<T: Flattenable>(
+    /// reusing the same slices across multiple lookups. Each row in `ts_flattened` must be the
+    /// exact field list whose hash is in `ts_hashes`. Returns the materialized row fields (for the
+    /// caller to decode) alongside the selected hash (already constrained equal to the hash of the
+    /// row fields) so callers that need to re-use the hash downstream can avoid re-computing it.
+    fn vec_ref_projected(
         &mut self,
         params: &Params,
         ts_flattened: &[Vec<Target>],
         ts_hashes: &[HashOutTarget],
         i: &IndexTarget,
-    ) -> (T, HashOutTarget);
+    ) -> (Vec<Target>, HashOutTarget);
     fn select_flattenable<T: Flattenable>(
         &mut self,
         params: &Params,
@@ -1404,6 +1545,10 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
     fn add_virtual_statement_arg(&mut self) -> StatementArgTarget {
         StatementArgTarget {
             elements: self.add_virtual_target_arr(),
+            kind: ArgKindTarget {
+                present: self.add_virtual_bool_target_safe(),
+                key: self.add_virtual_bool_target_safe(),
+            },
         }
     }
 
@@ -1498,6 +1643,10 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
     ) -> StatementArgTarget {
         StatementArgTarget {
             elements: std::array::from_fn(|i| self.select(b, x.elements[i], y.elements[i])),
+            kind: ArgKindTarget {
+                present: self.select_bool(b, x.kind.present, y.kind.present),
+                key: self.select_bool(b, x.kind.key, y.kind.key),
+            },
         }
     }
 
@@ -1523,10 +1672,7 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
     }
 
     fn statement_arg_is_value(&mut self, arg: &StatementArgTarget) -> BoolTarget {
-        let zeros = iter::repeat(self.zero())
-            .take(STATEMENT_ARG_F_LEN - VALUE_SIZE)
-            .collect::<Vec<_>>();
-        self.is_equal_slice(&arg.elements[VALUE_SIZE..], &zeros)
+        arg.kind.is_literal(self)
     }
 
     fn assert_i64(&mut self, x: ValueTarget) {
@@ -1787,26 +1933,27 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
         T::from_flattened(params, &matrix_row_ref(self, &flattened_ts, i))
     }
 
-    fn vec_ref_projected<T: Flattenable>(
+    fn vec_ref_projected(
         &mut self,
         params: &Params,
         ts_flattened: &[Vec<Target>],
         ts_hashes: &[HashOutTarget],
         i: &IndexTarget,
-    ) -> (T, HashOutTarget) {
+    ) -> (Vec<Target>, HashOutTarget) {
         assert_eq!(ts_flattened.len(), ts_hashes.len());
         let selected_hash = self.vec_ref(params, ts_hashes, i);
-        let selected_flattened = self.add_virtual_targets(T::size(params));
+        let row_len = ts_flattened.first().map_or(0, |row| row.len());
+        assert!(ts_flattened.iter().all(|row| row.len() == row_len));
+        let selected_flattened = self.add_virtual_targets(row_len);
         let selected_flattened_hash =
             self.hash_n_to_hash_no_pad::<PoseidonHash>(selected_flattened.clone());
         self.connect_hashes(selected_hash, selected_flattened_hash);
-        let result = T::from_flattened(params, &selected_flattened);
         self.add_simple_generator(TableGetGenerator::new(
             i.clone(),
             ts_flattened.to_vec(),
-            selected_flattened,
+            selected_flattened.clone(),
         ));
-        (result, selected_hash)
+        (selected_flattened, selected_hash)
     }
 
     fn vec_ref_small<T: Flattenable>(&mut self, params: &Params, ts: &[T], i: Target) -> T {
@@ -1966,7 +2113,7 @@ pub(crate) mod tests {
         backends::plonky2::basetypes::{CircuitData, C},
         examples::custom::eth_dos_batch,
         frontend::{self, CustomPredicateBatchBuilder},
-        middleware::CustomPredicateBatch,
+        middleware::{self, AnchoredKey, CustomPredicateBatch, Hash, Key, StrKey},
     };
 
     pub(crate) const I64_TEST_PAIRS: [(i64, i64); 46] = [
@@ -2402,6 +2549,189 @@ pub(crate) mod tests {
             }
         }
 
+        Ok(())
+    }
+
+    fn kinds_test_statements() -> Vec<Statement> {
+        let pred = Predicate::Native(NativePredicate::Equal);
+        let ak = AnchoredKey::new(Hash([F(1), F(2), F(3), F(4)]), Key::from(StrKey::from("k")));
+        vec![
+            Statement::none(),
+            Statement(pred.clone(), vec![StatementArg::Literal(Value::from(0))]),
+            Statement(
+                pred.clone(),
+                vec![
+                    StatementArg::Literal(Value::from(0)),
+                    StatementArg::Literal(Value::from(0)),
+                ],
+            ),
+            Statement(
+                pred.clone(),
+                vec![
+                    StatementArg::Literal(Value::from(7)),
+                    StatementArg::Key(ak.clone()),
+                ],
+            ),
+            Statement(
+                pred,
+                vec![
+                    StatementArg::Key(ak),
+                    StatementArg::Literal(Value::from(EMPTY_VALUE)),
+                    StatementArg::Literal(Value::from(-1)),
+                ],
+            ),
+        ]
+    }
+
+    /// `None` and `Literal(0)` share their 8-element encoding; the statement's kinds element
+    /// tells them apart, so statements that differ only in that have different hashes.
+    #[test]
+    fn test_statement_arg_kinds_native() {
+        let sts = kinds_test_statements();
+        for st in &sts {
+            assert_eq!(st.to_fields().len(), Params::statement_size());
+        }
+        let hashes = sts.iter().map(|st| st.hash()).collect_vec();
+        assert!(hashes.iter().all_unique());
+        // The middleware and backend encodings agree (for the statements with a valid arity).
+        let mut converted = 0;
+        for st in &sts {
+            if let Ok(mst) = middleware::Statement::try_from(st.clone()) {
+                assert_eq!(mst.to_fields(), st.to_fields());
+                converted += 1;
+            }
+        }
+        assert_eq!(converted, 3);
+    }
+
+    /// The in-circuit statement hash equals the native one, and `from_hash_fields` decodes the
+    /// hashed encoding back to the same statement.
+    #[test]
+    fn test_statement_hash_fields_circuit() -> Result<()> {
+        let config = CircuitConfig::standard_recursion_config();
+        let mut builder = CircuitBuilder::<F, D>::new(config);
+        let sts = kinds_test_statements();
+        let targets = sts
+            .iter()
+            .map(|st| {
+                let target = builder.add_virtual_statement(false);
+                let hash = target.hash(&mut builder);
+                let expected = builder.constant_hash(HashOut::from(st.hash()));
+                builder.connect_hashes(hash, expected);
+                let fields = st
+                    .to_fields()
+                    .into_iter()
+                    .map(|f| builder.constant(f))
+                    .collect_vec();
+                let decoded = StatementTarget::from_hash_fields(&mut builder, &fields);
+                builder.connect_flattenable(&decoded, &target);
+                target
+            })
+            .collect_vec();
+        let mut pw = PartialWitness::<F>::new();
+        for (target, st) in targets.iter().zip(&sts) {
+            target.set_targets(&mut pw, st)?;
+        }
+        let data = builder.build::<C>();
+        let proof = data.prove(pw)?;
+        data.verify(proof)?;
+        Ok(())
+    }
+
+    /// `assert_well_formed` accepts well-formed statements and rejects invalid kinds, gaps in
+    /// the present arguments and non-canonical padding.
+    #[test]
+    fn test_statement_assert_well_formed() -> Result<()> {
+        let config = CircuitConfig::standard_recursion_config();
+        let mut builder = CircuitBuilder::<F, D>::new(config);
+        let target = builder.add_virtual_statement(false);
+        target.assert_well_formed(&mut builder);
+        let data = builder.build::<C>();
+
+        let proves = |set: &dyn Fn(&mut PartialWitness<F>) -> Result<()>| -> Result<bool> {
+            let mut pw = PartialWitness::<F>::new();
+            set(&mut pw)?;
+            let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| data.prove(pw)));
+            Ok(match res {
+                Ok(Ok(proof)) => data.verify(proof).is_ok(),
+                _ => false,
+            })
+        };
+        for st in kinds_test_statements() {
+            assert!(proves(&|pw| target.set_targets(pw, &st))?);
+        }
+
+        // Hand-written witnesses: (elements of arg 0, kind of arg 0, kind of arg 1).
+        let lit = Statement(
+            Predicate::Native(NativePredicate::Equal),
+            vec![StatementArg::Literal(Value::from(5))],
+        );
+        let set_raw = |pw: &mut PartialWitness<F>,
+                       elements0: [F; STATEMENT_ARG_F_LEN],
+                       kind0: (bool, bool),
+                       kind1: (bool, bool)|
+         -> Result<()> {
+            pw.set_hash_target(target.pred_hash, HashOut::from(lit.0.hash()))?;
+            for (i, arg) in target.args.iter().enumerate() {
+                let (elements, kind) = match i {
+                    0 => (elements0, kind0),
+                    1 => ([F::ZERO; STATEMENT_ARG_F_LEN], kind1),
+                    _ => ([F::ZERO; STATEMENT_ARG_F_LEN], (false, false)),
+                };
+                pw.set_target_arr(&arg.elements, &elements)?;
+                pw.set_bool_target(arg.kind.present, kind.0)?;
+                pw.set_bool_target(arg.kind.key, kind.1)?;
+            }
+            Ok(())
+        };
+        let mut v5 = [F::ZERO; STATEMENT_ARG_F_LEN];
+        v5[..VALUE_SIZE].copy_from_slice(&Value::from(5).raw().0);
+        let mut v5_key = v5;
+        v5_key[VALUE_SIZE] = F::ONE;
+        let zeros = [F::ZERO; STATEMENT_ARG_F_LEN];
+
+        // Sanity: the honest Literal(5) witness written by hand.
+        assert!(proves(&|pw| set_raw(
+            pw,
+            v5,
+            (true, false),
+            (false, false)
+        ))?);
+        // An anchored key with key half set is fine.
+        assert!(proves(&|pw| set_raw(
+            pw,
+            v5_key,
+            (true, true),
+            (false, false)
+        ))?);
+        // Invalid kind (key without present).
+        assert!(!proves(&|pw| set_raw(
+            pw,
+            zeros,
+            (false, true),
+            (false, false)
+        ))?);
+        // None with a nonzero element.
+        assert!(!proves(&|pw| set_raw(
+            pw,
+            v5,
+            (false, false),
+            (false, false)
+        ))?);
+        // Literal with a nonzero key half.
+        assert!(!proves(&|pw| set_raw(
+            pw,
+            v5_key,
+            (true, false),
+            (false, false)
+        ))?);
+        // A present argument after a None one.
+        assert!(!proves(&|pw| set_raw(
+            pw,
+            zeros,
+            (false, false),
+            (true, false)
+        ))?);
         Ok(())
     }
 }

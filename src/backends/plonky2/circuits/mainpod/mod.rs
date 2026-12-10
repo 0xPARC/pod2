@@ -21,12 +21,13 @@ use crate::{
         basetypes::{CircuitBuilder, VDSet},
         circuits::{
             common::{
-                CircuitBuilderPod, CustomPredicateEntryTarget, CustomPredicateInBatchTarget,
-                CustomPredicateTarget, CustomPredicateVerifyEntryTarget, Flattenable,
-                InputPodEntryTarget, MerkleClaimTarget, MerkleTreeStateTransitionClaimTarget,
-                OperationTarget, OperationTypeTarget, PredicateHashOrWildcardTarget,
-                PredicateTarget, StatementArgTarget, StatementTarget, StatementTmplArgTarget,
-                StatementTmplTarget, ValueTarget,
+                ArgKindTarget, CircuitBuilderPod, CustomPredicateEntryTarget,
+                CustomPredicateInBatchTarget, CustomPredicateTarget,
+                CustomPredicateVerifyEntryTarget, Flattenable, InputPodEntryTarget,
+                MerkleClaimTarget, MerkleTreeStateTransitionClaimTarget, OperationTarget,
+                OperationTypeTarget, PredicateHashOrWildcardTarget, PredicateTarget,
+                StatementArgTarget, StatementTarget, StatementTmplArgTarget, StatementTmplTarget,
+                ValueTarget,
             },
             mux_table::MuxTableTarget,
         },
@@ -126,18 +127,21 @@ impl<const MAX_EQS: usize> StatementCache<MAX_EQS> {
                     .iter()
                     .take(max_operation_args)
                     .map(|i| {
-                        builder.vec_ref_projected::<StatementTarget>(
+                        let (fields, hash) = builder.vec_ref_projected(
                             params,
                             prev_statement_flatteneds,
                             prev_statement_hashes,
                             i,
-                        )
+                        );
+                        (StatementTarget::from_hash_fields(builder, &fields), hash)
                     })
                     .unzip()
             };
         assert!(Params::max_statement_args() >= MAX_VALUE_ARGS);
         let equations = array::from_fn(|i| {
             let pred_is_none = op_args[i].has_native_type(builder, NativePredicate::None);
+            // The argument kind tells a literal apart from None padding and from an anchored
+            // key, so no check on the encoded elements is needed.
             let arg_is_value = builder.statement_arg_is_value(&st.args[i]);
             let is_literal = builder.and(pred_is_none, arg_is_value);
             let pred_is_contains = op_args[i].has_native_type(builder, NativePredicate::Contains);
@@ -146,10 +150,7 @@ impl<const MAX_EQS: usize> StatementCache<MAX_EQS> {
             let ref_is_value = builder.and(ref_is_value_arg[0], ref_is_value_arg[1]);
             let ref_is_value = builder.and(ref_is_value, ref_is_value_arg[2]);
 
-            // Every reference consumer binds this output argument to Contains(root, key).
-            // Reuse its type check to require a nonzero key without comparing the key twice.
-            let key_is_nonempty = builder.not(arg_is_value);
-            let is_reference = builder.all([pred_is_contains, ref_is_value, key_is_nonempty]);
+            let is_reference = builder.and(pred_is_contains, ref_is_value);
             let valid = builder.or(is_literal, is_reference);
             let rhs_from_literal = st.args[i].as_value();
             let rhs_from_reference = op_args[i].args[2].as_value();
@@ -219,7 +220,7 @@ impl<const MAX_EQS: usize> StatementCache<MAX_EQS> {
     /// If the operation argument is a statement of type  `None`, then the value
     /// should be the corresponding argument of the current statement.
     /// If the operation argument is a statement of type `Contains`, then the value
-    /// should be the argument at index 2 of that statement, and its key must be nonzero.
+    /// should be the argument at index 2 of that statement.
     /// If the function successfully interprets the arguments as values,
     /// returns `True` along with those values.  Otherwise, returns `False`
     /// along with some arbitrary values.
@@ -1273,6 +1274,8 @@ fn verify_replace_value_with_entry_circuit(
             &entry_cache.reference,
         );
         args.push(arg);
+        // Only a present literal can be replaced: a None padding slot (or an anchored key) has
+        // no value to replace, as in the spec's `zip([args_in], [entries])`.
         let arg_ref_ok = {
             let arg_in_is_value = builder.statement_arg_is_value(arg_in);
             let value_eq = builder.is_equal_flattenable(&arg_in.as_value(), &entry_cache.value);
@@ -1308,7 +1311,9 @@ fn verify_transitive_eq_circuit(
     let arg2_lhs = &resolved_op_args[1].args[0];
     let arg2_rhs = &resolved_op_args[1].args[1];
 
-    let inner_args_match = builder.is_equal_slice(&arg1_rhs.elements, &arg2_lhs.elements);
+    // Compare the arguments with their kinds: `Key(r, 0)` and `Literal(r)` have the same
+    // elements but are different arguments.
+    let inner_args_match = builder.is_equal_flattenable(arg1_rhs, arg2_lhs);
 
     let expected_statement = StatementTarget::new_native(
         builder,
@@ -1407,7 +1412,14 @@ fn make_statement_arg_from_template_circuit(
     let second = ValueTarget::empty(builder); // is_none or is_literal or is_wc_literal
     let second = builder.select_flattenable(params, is_ak, &ak_key, &second);
 
-    StatementArgTarget::new(first, second)
+    // The template arg prefixes are distinct, so at most one of the flags is set. An unknown
+    // prefix gives a None argument, as above.
+    let is_value = builder.or(is_literal, is_wc_literal);
+    let kind = ArgKindTarget {
+        present: builder.or(is_value, is_ak),
+        key: is_ak,
+    };
+    StatementArgTarget::new(first, second, kind)
 }
 
 fn make_predicate_from_template_circuit(
@@ -1479,10 +1491,16 @@ fn make_custom_statement_circuit(
         Params::max_statement_args(),
         custom_predicate.predicate.args_len,
     );
+    // The first `args_len` args are literals, the rest None.
     let st_args = std::iter::zip(lt_mask, args)
         .map(|(mask, arg)| {
             let v = builder.select_flattenable(params, mask, arg, &arg_none);
-            StatementArgTarget::wildcard_literal(builder, &v)
+            let empty = ValueTarget::empty(builder);
+            let kind = ArgKindTarget {
+                present: mask,
+                key: builder._false(),
+            };
+            StatementArgTarget::new(v, empty, kind)
         })
         .collect_vec();
     let statement_with_pred =
@@ -1545,18 +1563,19 @@ fn validate_input_statement_circuit(
     is_intro: BoolTarget,
     is_none: BoolTarget,
 ) {
+    // Intro circuits are written by anyone, so their statements are only bound by their hash.
+    // Statements of main pods are well-formed by construction, so the check always passes for
+    // them.
+    st.assert_well_formed(builder);
     for arg in &st.args {
         // All arguments to a None statement are None.  Intro circuits can output None
-        // statements so we enforce that they are canonical None statements.
-        for element in &arg.elements {
-            builder.conditional_assert_zero(is_none.target, *element);
-        }
+        // statements so we enforce that they are canonical None statements (with
+        // well-formedness, a non-present argument is all zeros).
+        builder.conditional_assert_zero(is_none.target, arg.kind.present.target);
         // All arguments to intro statements are values.  Intro circuits could output entry
         // arguments (anchored keys) without a merkle proof, so we reject this to keep the
         // invariant that all entries have merkle proofs that back them.
-        for element in &arg.elements[VALUE_SIZE..] {
-            builder.conditional_assert_zero(is_intro.target, *element);
-        }
+        builder.conditional_assert_zero(is_intro.target, arg.kind.key.target);
     }
 }
 
@@ -1845,10 +1864,13 @@ fn verify_main_pod_circuit(
         .chain(input_statement_rows.iter().map(|row| &row.statement))
         .chain(main_pod.statements.iter());
 
-    // Precompute flattened statements and their hashes once, then resolve operation args using
-    // projected lookups. Reusing the flattened forms avoids re-flattening per op-arg lookup.
-    let statement_flatteneds: Vec<Vec<Target>> =
-        statements.clone().map(|st| st.flatten()).collect();
+    // Precompute the hashed field encodings of the statements and their hashes once, then
+    // resolve operation args using projected lookups. Reusing the encodings avoids recomputing
+    // them per op-arg lookup.
+    let statement_flatteneds: Vec<Vec<Target>> = statements
+        .clone()
+        .map(|st| st.hash_fields(builder))
+        .collect();
     // Input statement hashes were computed while verifying their membership proofs. Only hash the
     // None row and universal rows here.
     let none_hash = builder.hash_n_to_hash_no_pad::<PoseidonHash>(statement_flatteneds[0].clone());

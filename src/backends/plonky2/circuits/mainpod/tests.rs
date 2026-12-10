@@ -104,7 +104,7 @@ fn operation_verify(
         .collect();
     let prev_statement_flatteneds_target: Vec<Vec<Target>> = prev_statements_target
         .iter()
-        .map(|st| st.flatten())
+        .map(|st| st.hash_fields(&mut builder))
         .collect();
     let prev_statement_hashes_target: Vec<_> = prev_statement_flatteneds_target
         .iter()
@@ -2111,7 +2111,7 @@ fn helper_verify_operation_through_aux_table(
         .collect();
     let prev_statement_flatteneds_target: Vec<Vec<Target>> = prev_statements_target
         .iter()
-        .map(|st| st.flatten())
+        .map(|st| st.hash_fields(&mut builder))
         .collect();
     let prev_statement_hashes_target: Vec<_> = prev_statement_flatteneds_target
         .iter()

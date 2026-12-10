@@ -1017,8 +1017,10 @@ impl Params {
         HASH_SIZE + 2
     }
 
+    /// Size of the field encoding of a statement: the predicate hash, the arguments, and the
+    /// packed argument kinds (see [`statement_arg_kinds_field`]).
     pub const fn statement_size() -> usize {
-        HASH_SIZE + STATEMENT_ARG_F_LEN * BASE_PARAMS.max_statement_args
+        HASH_SIZE + STATEMENT_ARG_F_LEN * BASE_PARAMS.max_statement_args + 1
     }
 
     pub const fn pred_hash_or_wc_size() -> usize {
