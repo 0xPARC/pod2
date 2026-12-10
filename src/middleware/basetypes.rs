@@ -34,7 +34,10 @@ use std::{
 use hex::{FromHex, FromHexError, ToHex};
 use plonky2::{
     field::types::{Field, PrimeField64},
-    hash::poseidon::PoseidonHash,
+    hash::{
+        hashing::PlonkyPermutation,
+        poseidon::{PoseidonHash, PoseidonPermutation},
+    },
     plonk::config::Hasher,
 };
 use schemars::JsonSchema;
@@ -209,16 +212,102 @@ impl ToHex for Hash {
     }
 }
 
-pub fn hash_value(input: &RawValue) -> Hash {
-    hash_fields(&input.0)
+/// The domains of the hashes pod2 computes. Each hash puts its domain's tag and its input length
+/// in the sponge capacity (see [`hash_tagged`]), so hashes of different domains or of different
+/// lengths are independent functions.
+///
+/// Tag 0 is not a domain: it is the capacity of the untagged [`hash_fields`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u64)]
+pub enum HashDomain {
+    /// A Merkle tree leaf: `key ‖ value`.
+    MerkleLeaf = 1,
+    /// A Merkle tree intermediate node: `left ‖ right`.
+    MerkleNode = 2,
+    /// The raw value of a string, and the hash of a string key ([`hash_str`]).
+    String = 3,
+    /// The raw value of a public key: the point's `x ‖ u` coordinates.
+    PublicKey = 4,
+    /// The raw value of a secret key: its 32-bit limbs.
+    SecretKey = 5,
+    /// The `Hash` operation, `hash(a, b)` ([`hash_values`]).
+    HashOp = 6,
+    /// A predicate hash: the predicate's field encoding.
+    Predicate = 7,
+    /// A custom predicate definition, the value of its entry in the batch Merkle tree.
+    CustomPredicate = 8,
+    /// A statement hash: the statement's field encoding.
+    Statement = 9,
+    /// The hash of a circuit's verifier data (the vd hash of a pod).
+    VerifierData = 10,
+    /// MainPod circuit internal: a custom predicate table entry.
+    CustomPredicateEntry = 11,
+    /// MainPod circuit internal: an operation auxiliary query.
+    OperationAuxQuery = 12,
 }
 
+impl HashDomain {
+    pub fn tag(self) -> F {
+        F::from_canonical_u64(self as u64)
+    }
+}
+
+/// Number of state elements absorbed per permutation.
+pub const HASH_RATE: usize = <PoseidonPermutation<F> as PlonkyPermutation<F>>::RATE;
+
+/// The initial Poseidon state of a hash of `domain` with an input of `len` elements: zero rate,
+/// capacity `[tag, len, 0, 0]`.
+pub fn hash_tagged_initial_state(domain: HashDomain, len: usize) -> [F; 12] {
+    let mut state = [F::ZERO; 12];
+    state[HASH_RATE] = domain.tag();
+    state[HASH_RATE + 1] = F::from_canonical_usize(len);
+    state
+}
+
+/// Poseidon hash of `input` in `domain`.
+///
+/// A sponge in overwrite mode (as plonky2's `hash_no_pad`) whose capacity starts as
+/// `[domain tag, input length, 0, 0]`. The input never writes the capacity, so each
+/// `(domain, length)` pair is a separate function: unlike `hash_no_pad`, an input can't collide
+/// with a zero-extended or state-extended version of itself, nor with an input of another
+/// domain. Every input, including an empty one, takes at least one permutation.
+pub fn hash_tagged(domain: HashDomain, input: &[F]) -> Hash {
+    let mut perm = PoseidonPermutation::<F>::new(hash_tagged_initial_state(domain, input.len()));
+    let mut chunks = input.chunks(HASH_RATE).peekable();
+    if chunks.peek().is_none() {
+        perm.permute();
+    }
+    for chunk in chunks {
+        perm.set_from_slice(chunk, 0);
+        perm.permute();
+    }
+    Hash(
+        perm.squeeze()[..HASH_SIZE]
+            .try_into()
+            .expect("HASH_SIZE <= rate"),
+    )
+}
+
+/// `hash(v)`, the `Hash` operation's function applied to one value.
+pub fn hash_value(input: &RawValue) -> Hash {
+    hash_tagged(HashDomain::HashOp, &input.0)
+}
+
+/// Untagged Poseidon hash (plonky2's `hash_no_pad`). pod2 doesn't use it for any of its own
+/// encodings; use [`hash_tagged`]. Beware: for an input whose last block is partial it gives
+/// the same digest as for that input extended with the state elements the block doesn't
+/// overwrite (zeros for a single block), so it is only collision resistant for inputs of a
+/// fixed length.
 pub fn hash_fields(input: &[F]) -> Hash {
     Hash(PoseidonHash::hash_no_pad(input).elements)
 }
 
+/// The function of the `Hash` operation: `hash(a, b)` is `hash_values(&[a, b])`.
 pub fn hash_values(input: &[Value]) -> Hash {
-    hash_fields(&input.iter().flat_map(|v| v.raw().0).collect::<Vec<_>>())
+    hash_tagged(
+        HashDomain::HashOp,
+        &input.iter().flat_map(|v| v.raw().0).collect::<Vec<_>>(),
+    )
 }
 
 impl From<RawValue> for Hash {
@@ -285,9 +374,11 @@ impl FromHex for Hash {
     }
 }
 
+/// The raw value of a string (and the hash of a string key): the UTF-8 bytes and a `0x01`
+/// terminator, packed 7 bytes per element (little-endian), hashed in [`HashDomain::String`].
 pub fn hash_str(s: &str) -> Hash {
     let mut input = s.as_bytes().to_vec();
-    input.push(1); // padding
+    input.push(1); // terminator: makes the packing injective
 
     // Merge 7 bytes into 1 field, because the field is slightly below 64 bits
     let input: Vec<F> = input
@@ -301,5 +392,5 @@ pub fn hash_str(s: &str) -> Hash {
             F::from_canonical_u64(v)
         })
         .collect();
-    hash_fields(&input)
+    hash_tagged(HashDomain::String, &input)
 }

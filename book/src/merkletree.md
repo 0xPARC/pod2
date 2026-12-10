@@ -38,14 +38,14 @@ A Merkle tree with no entry at all is represented by the empty hash
 ```root = (0, 0, 0, 0)```.
 
 A Merkle tree with a single entry ```(key, value)``` is called a "leaf".  It is represented by the hash value
-```root = hash(1, (key, value))```, where `1` is a flag indicating that it is a leaf, and it's used as the initial state of the hash (Poseidon) permutation.
+```root = hash(1, (key, value))```, the hash of `key ‖ value` in the Merkle leaf domain (tag `1`, see [hashing](./backendtypes.md#hashing)).
 
 A Merkle tree ```tree``` with more than one entry is required to have two subtrees, ```left``` and ```right```.  It is then represented by the hash value
-```root = hash(2, (left_root, right_root))```, where `2` is a flag indicating that it is an intermediate node, and it's used as the initial state of the hash (Poseidon) permutation.
+```root = hash(2, (left_root, right_root))```, the hash of `left_root ‖ right_root` in the Merkle node domain (tag `2`).
 
-The flags are used as the initial state of the Poseidon permutation so that they don't account for extra inputs in the Poseidon gadget, needing only 1 gate for each node/leaf hash.
+The domain tags are in the capacity of the Poseidon sponge, so they don't account for extra inputs in the Poseidon gadget: each node or leaf hash is a single permutation.
 
-(The role of the constants 1 and 2 is to prevent collisions between leaves and non-leaf Merkle roots.  If the constants were omitted, a large Merkle tree could be dishonestly interpreted as a leaf, leading to security vulnerabilities.)
+(The role of the two domains is to prevent collisions between leaves and non-leaf Merkle roots.  Without them, a large Merkle tree could be dishonestly interpreted as a leaf, leading to security vulnerabilities.)
 
 ## Example 1
 

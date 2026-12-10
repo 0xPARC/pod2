@@ -4,7 +4,7 @@ use itertools::{izip, zip_eq, Itertools};
 use num::{BigUint, One};
 use plonky2::{
     field::types::Field,
-    hash::{hash_types::HashOutTarget, poseidon::PoseidonHash},
+    hash::hash_types::HashOutTarget,
     iop::{
         target::{BoolTarget, Target},
         witness::{PartialWitness, WitnessWrite},
@@ -29,6 +29,7 @@ use crate::{
                 StatementArgTarget, StatementPackedTarget, StatementTarget, StatementTmplArgTarget,
                 StatementTmplTarget, ValueTarget,
             },
+            hash::hash_tagged_target,
             mux_table::MuxTableTarget,
         },
         error::Result,
@@ -54,9 +55,10 @@ use crate::{
     },
     measure_gates_begin, measure_gates_end,
     middleware::{
-        CustomPredicate, CustomPredicateBatch, CustomPredicateRef, HashOut, InputPodOpenStatement,
-        NativeOperation, NativePredicate, Params, PredicatePrefix, StatementTmplArgPrefix, Value,
-        BASE_PARAMS, EMPTY_HASH, EMPTY_VALUE, F, HASH_SIZE, VALUE_SIZE,
+        CustomPredicate, CustomPredicateBatch, CustomPredicateRef, HashDomain, HashOut,
+        InputPodOpenStatement, NativeOperation, NativePredicate, Params, PredicatePrefix,
+        StatementTmplArgPrefix, Value, BASE_PARAMS, EMPTY_HASH, EMPTY_VALUE, F, HASH_SIZE,
+        VALUE_SIZE,
     },
 };
 //
@@ -129,6 +131,7 @@ impl<const MAX_EQS: usize> StatementCache<MAX_EQS> {
                     .map(|i| {
                         let (packed, hash) = builder.vec_ref_projected::<StatementPackedTarget>(
                             params,
+                            HashDomain::Statement,
                             prev_statement_flatteneds,
                             prev_statement_hashes,
                             i,
@@ -269,7 +272,7 @@ fn operation_aux_query_hash(
     mut fields: Vec<Target>,
 ) -> HashOutTarget {
     fields.insert(0, builder.constant(F::from_canonical_u8(kind as u8)));
-    builder.hash_n_to_hash_no_pad::<PoseidonHash>(fields)
+    hash_tagged_target(builder, HashDomain::OperationAuxQuery, &fields)
 }
 
 fn hash_merkle_contains_query(
@@ -652,10 +655,8 @@ fn build_operation_aux_table_circuit(
         // Use the windowed ECAddXuGate (3-bit windows, 107 iterations) instead of the
         // naive multiply_point (1-bit double-and-add, 320 iterations) for fewer gates.
         let pk = builder.linear_combination_point_gen(&zero_bits, &sk.bits, &invgenerator);
-        let sk_hash = builder.hash_n_to_hash_no_pad::<PoseidonHash>(sk.limbs.to_vec());
-        let pk_hash = builder.hash_n_to_hash_no_pad::<PoseidonHash>(
-            pk.x.components.into_iter().chain(pk.u.components).collect(),
-        );
+        let sk_hash = hash_tagged_target(builder, HashDomain::SecretKey, &sk.limbs);
+        let pk_hash = HashOutTarget::from(pk.to_value(builder));
 
         let query_hash = hash_pair_query(
             builder,
@@ -680,16 +681,7 @@ fn build_operation_aux_table_circuit(
         };
         verify_signature_circuit(builder, &signature_verify);
 
-        // TODO: Add a function to hash the public key
-        let pk_hash = builder.hash_n_to_hash_no_pad::<PoseidonHash>(
-            signed_by
-                .pk
-                .x
-                .components
-                .into_iter()
-                .chain(signed_by.pk.u.components)
-                .collect(),
-        );
+        let pk_hash = HashOutTarget::from(signed_by.pk.to_value(builder));
         let query_hash = hash_pair_query(
             builder,
             OperationAuxQueryKind::SignedBy,
@@ -1888,13 +1880,13 @@ fn verify_main_pod_circuit(
         .collect();
     // Input statement hashes were computed while verifying their membership proofs. Only hash the
     // None row and universal rows here.
-    let none_hash = builder.hash_n_to_hash_no_pad::<PoseidonHash>(statement_flatteneds[0].clone());
+    let none_hash = hash_tagged_target(builder, HashDomain::Statement, &statement_flatteneds[0]);
     let statement_hashes: Vec<HashOutTarget> = iter::once(none_hash)
         .chain(input_statement_rows.iter().map(|row| row.hash))
         .chain(
             statement_flatteneds[1 + num_input_statement_rows..]
                 .iter()
-                .map(|flat| builder.hash_n_to_hash_no_pad::<PoseidonHash>(flat.clone())),
+                .map(|flat| hash_tagged_target(builder, HashDomain::Statement, flat)),
         )
         .collect_vec();
     // Pair each statement with its hash here, where the two are known to correspond, so nothing

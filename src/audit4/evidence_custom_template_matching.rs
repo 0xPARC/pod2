@@ -54,7 +54,7 @@ use crate::{
             mainpod::make_custom_statement_circuit,
         },
     },
-    middleware::{hash_fields, NativePredicate, Params, Predicate, BASE_PARAMS},
+    middleware::{hash_tagged, HashDomain, NativePredicate, Params, Predicate, BASE_PARAMS},
 };
 
 const N_TMPL: usize = 5; // max_custom_predicate_arity
@@ -215,7 +215,7 @@ pub(super) fn model(case: &RawCase) -> Option<Vec<F>> {
         F::ZERO,
         F::ZERO,
     ];
-    let mut out = hash_fields(&pred_fields).0.to_vec();
+    let mut out = hash_tagged(HashDomain::Predicate, &pred_fields).0.to_vec();
     for i in 0..N_ARGS {
         let present = (i as u64) < args_len;
         if present {

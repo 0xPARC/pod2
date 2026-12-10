@@ -65,6 +65,7 @@
 //! | compiler-1 | Low | no (plugin review) | [`compiler_01_comment_line_terminators`] | A lone CR ends a `//` comment and Unicode line separators don't, so compiled podlang can differ from what a viewer shows |
 //! | compiler-2 | Low | tooling only | [`compiler_02_compile_time_panics`] | Podlang source can panic the compiler (six-arg statement) and its error printing (multi-byte char) |
 //! | dopath-2 | Info | yes (parameters) | [`dopath_02_plonk_two_challenges_below_100_bits`] | Two 64-bit challenges give the PLONK permutation argument 81.4 bits (MainPod on HEAD), 83.4 (pin), 89.4 (wrapper) |
+//! | hash-1 | Low | no (applications with long strings: maybe) | [`hash_01_long_string_collision`] | Found after this pass (2026-12-10): `hash_str` doesn't absorb the length, so two different strings of 104 bytes or more can have the same raw value, found in about 2^22 Poseidon calls |
 //! | table-1 | Info | no | [`table_01_empty_string_is_none_predicate`] | The empty string has the raw value of the `None` predicate hash; a wildcard predicate bound to `""` accepts `None(args…)` (widens f07) |
 //! | arith-2 | Info | no | [`arith_02_hash_domain_overlap`] | `Hash(a, b, c)`, predicate hashes and short strings share one unpadded hash domain |
 //! | ec-2 | Info | no | [`ec_02_key_value_encodings_overlap`] | Secret keys, public keys and strings have no type tag: a crafted string has a secret key's raw value; `PublicKey(X, X)` holds for `X = H(0^10)` |
@@ -75,6 +76,10 @@
 //! | arith-1 | Info | no | [`arith_01_noncanonical_hex_limbs`] | `Hash::from_hex` and the serde decoder accept limbs `>= p`: several hex spellings of one hash |
 //! | merkle-3 | Info | no | [`evidence_merkle_native_vs_circuit`] | Native verifier and circuit disagree on proofs padded with `EMPTY` siblings; neither accepts anything false |
 //! | – | Known, confirmed | – | [`fullcircuit_01_known_issues`] | f07, G3 and H2 on the real recursive circuit, combined and across recursion: no new consequence |
+//!
+//! Fixed since: table-1, arith-2, ec-2 and hash-1 by domain-tagged hashing (every hash has its
+//! domain and input length in the Poseidon capacity, `middleware::hash_tagged`); their PoCs are
+//! `should_panic`.
 //!
 //! Info notes without a PoC:
 //! - **Disk cache as trust anchor** (`recursion-1`, `dopath-3`). `src/cache/disk.rs` keys the
@@ -235,6 +240,7 @@ mod evidence_table_op_machinery;
 mod evidence_table_rows_and_public_root;
 mod fullcircuit_01_known_issues;
 mod fullcircuit_harness;
+mod hash_01_long_string_collision;
 mod merkle_01_native_nonexistence_wrong_path;
 mod merkle_02_noncanonical_roots;
 mod merkle_common;

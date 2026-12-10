@@ -18,7 +18,7 @@
 
 use plonky2::{
     field::types::Field,
-    hash::{hash_types::HashOut, hashing::PlonkyPermutation, poseidon::PoseidonPermutation},
+    hash::hash_types::HashOut,
     iop::{
         generator::generate_partial_witness,
         witness::{PartialWitness, WitnessWrite},
@@ -35,22 +35,22 @@ use crate::{
             MerkleProofExistenceTarget, MerkleTreeStateTransitionProofTarget,
         },
     },
-    middleware::{Hash, RawValue, EMPTY_HASH, EMPTY_VALUE, F},
+    middleware::{hash_tagged, Hash, HashDomain, RawValue, EMPTY_HASH, EMPTY_VALUE, F},
 };
 
 /// The "leaf at the root" sentinel of `divergence_level` (`merkletree::MAX_DEPTH`, private).
 pub(super) const DIV_SENTINEL: u64 = 256;
 
-/// Raw `hash_with_flag(flag, inputs)` (private in `merkletree`): Poseidon over
-/// `[inputs(8), flag, flag, flag, flag]`.
+/// Raw node hash: `flag` 1 is a leaf (`HashDomain::MerkleLeaf`), 2 an intermediate node
+/// (`HashDomain::MerkleNode`). (Originally the flag filled the initial Poseidon state; since
+/// domain-tagged hashing it selects the domain.)
 pub(super) fn hash_with_flag(flag: u64, inputs: [F; 8]) -> Hash {
-    let mut perm = <PoseidonPermutation<F> as PlonkyPermutation<F>>::new(core::iter::repeat(
-        F::from_canonical_u64(flag),
-    ));
-    perm.set_from_slice(&inputs, 0);
-    perm.permute();
-    let out = perm.squeeze();
-    Hash([out[0], out[1], out[2], out[3]])
+    let domain = match flag {
+        1 => HashDomain::MerkleLeaf,
+        2 => HashDomain::MerkleNode,
+        _ => panic!("no Merkle domain for flag {flag}"),
+    };
+    hash_tagged(domain, &inputs)
 }
 
 /// Leaf node hash `H1(key, value)`.

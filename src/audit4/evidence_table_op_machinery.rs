@@ -51,7 +51,7 @@ use super::table_harness::*;
 use crate::{
     backends::plonky2::primitives::merkletree::{MerkleClaimAndProof, MerkleTree},
     middleware::{
-        hash_fields, hash_str, Hash, IntroPredicateRef, NativeOperation as NO,
+        hash_str, hash_tagged, Hash, HashDomain, IntroPredicateRef, NativeOperation as NO,
         NativePredicate as NP, Predicate, RawValue, F,
     },
 };
@@ -158,7 +158,8 @@ fn fixture() -> Fixture {
 
     let mut table = vec![RawSt::none()];
     table.extend(w.rows.iter().map(|(st, _)| *st));
-    let h57 = RawValue::from(hash_fields(
+    let h57 = RawValue::from(hash_tagged(
+        HashDomain::HashOp,
         &int(5).0.into_iter().chain(int(7).0).collect::<Vec<_>>(),
     ));
     let arg_pool = vec![
@@ -343,7 +344,10 @@ fn model_with(fx: &Fixture, st: &RawSt, op: &RawOp, strict: bool) -> bool {
     } else if is(NO::HashFromEntries) {
         match (shape(NP::Hash), resolve(0), resolve(1), resolve(2)) {
             (true, Some(a), Some(b), Some(c)) => {
-                c == RawValue::from(hash_fields(&a.0.into_iter().chain(b.0).collect::<Vec<_>>()))
+                c == RawValue::from(hash_tagged(
+                    HashDomain::HashOp,
+                    &a.0.into_iter().chain(b.0).collect::<Vec<_>>(),
+                ))
             }
             _ => false,
         }

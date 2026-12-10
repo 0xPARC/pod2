@@ -67,6 +67,7 @@ use crate::{
 
 /// PoC, native side: the three raw values are equal.
 #[test]
+#[should_panic(expected = "assertion `left == right` failed")]
 fn poc_empty_string_raw_value_is_the_none_predicate_hash() {
     let none = Predicate::Native(NativePredicate::None);
     assert_eq!(none.to_fields()[..2], [F(1), F(0)]);
@@ -91,6 +92,7 @@ fn poc_empty_string_raw_value_is_the_none_predicate_hash() {
 
 /// PoC, circuit side: `pred(p, x) = AND(?p(?x))` with `p = ""` is satisfied by `None(x)`.
 #[test]
+#[should_panic(expected = "the custom predicate is satisfied")]
 fn poc_wildcard_predicate_bound_to_empty_string_accepts_none() {
     let params = Params::default();
     let wc = |i: usize, name: &str| Wildcard::new(name.to_string(), i);

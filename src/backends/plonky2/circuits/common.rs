@@ -8,16 +8,12 @@ use plonky2::{
         extension::Extendable,
         types::{Field, PrimeField64},
     },
-    hash::{
-        hash_types::{HashOut, HashOutTarget, RichField, NUM_HASH_OUT_ELTS},
-        poseidon::PoseidonHash,
-    },
+    hash::hash_types::{HashOut, HashOutTarget, RichField, NUM_HASH_OUT_ELTS},
     iop::{
         generator::{GeneratedValues, SimpleGenerator},
         target::{BoolTarget, Target},
         witness::{PartialWitness, PartitionWitness, Witness, WitnessWrite},
     },
-    plonk::config::Hasher,
     util::serialization::{Buffer, IoResult, Read, Write},
 };
 use serde::{Deserialize, Serialize};
@@ -25,7 +21,10 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backends::plonky2::{
         basetypes::{CircuitBuilder, CommonCircuitData, D},
-        circuits::{mainpod::CustomPredicateVerification, mux_table::TableGetGenerator},
+        circuits::{
+            hash::hash_tagged_target, mainpod::CustomPredicateVerification,
+            mux_table::TableGetGenerator,
+        },
         error::Result,
         mainpod::{Operation, OperationArg, OperationAux, Statement},
         primitives::{
@@ -37,11 +36,11 @@ use crate::{
         },
     },
     middleware::{
-        hash_fields, CustomPredicate, CustomPredicateRef, NativeOperation, NativePredicate,
-        OperationType, Params, Predicate, PredicateOrWildcard, PredicateOrWildcardPrefix,
-        PredicatePrefix, RawValue, StatementArg, StatementTmpl, StatementTmplArg,
-        StatementTmplArgPrefix, ToFields, Value, BASE_PARAMS, EMPTY_VALUE, F, HASH_SIZE,
-        STATEMENT_ARG_F_LEN, STATEMENT_ARG_KIND_BITS, VALUE_INT_TAG, VALUE_SIZE,
+        hash_tagged, CustomPredicate, CustomPredicateRef, HashDomain, NativeOperation,
+        NativePredicate, OperationType, Params, Predicate, PredicateOrWildcard,
+        PredicateOrWildcardPrefix, PredicatePrefix, RawValue, StatementArg, StatementTmpl,
+        StatementTmplArg, StatementTmplArgPrefix, ToFields, Value, BASE_PARAMS, EMPTY_VALUE, F,
+        HASH_SIZE, STATEMENT_ARG_F_LEN, STATEMENT_ARG_KIND_BITS, VALUE_INT_TAG, VALUE_SIZE,
     },
 };
 
@@ -259,7 +258,7 @@ pub struct StatementPackedTarget {
 
 impl StatementPackedTarget {
     pub fn hash(&self, builder: &mut CircuitBuilder) -> HashOutTarget {
-        builder.hash_n_to_hash_no_pad::<PoseidonHash>(self.flatten())
+        hash_tagged_target(builder, HashDomain::Statement, &self.flatten())
     }
 }
 
@@ -631,9 +630,9 @@ impl PredicateTarget {
             }
         }
         if predicate_constant {
-            builder.constant_hash(PoseidonHash::hash_no_pad(&predicate_values))
+            builder.constant_hash(hash_tagged(HashDomain::Predicate, &predicate_values).into())
         } else {
-            builder.hash_n_to_hash_no_pad::<PoseidonHash>(self.elements.to_vec())
+            hash_tagged_target(builder, HashDomain::Predicate, &self.elements)
         }
     }
 }
@@ -896,7 +895,11 @@ impl CustomPredicateInBatchTarget {
     }
     /// Hash the predicate, connect it to the merkle proof claim value and verify the merkle proof.
     pub fn verify_circuit(&self, builder: &mut CircuitBuilder) {
-        let value = builder.hash_n_to_hash_no_pad::<PoseidonHash>(self.self_predicate.flatten());
+        let value = hash_tagged_target(
+            builder,
+            HashDomain::CustomPredicate,
+            &self.self_predicate.flatten(),
+        );
         builder.connect_array(value.elements, self.mtp.value.elements);
         verify_merkle_proof_circuit(builder, &self.mtp);
     }
@@ -913,7 +916,10 @@ impl CustomPredicateInBatchTarget {
         let mtp_claim = MerkleClaimAndProof {
             root: predicate_ref.batch.id(),
             key: Value::from(predicate_ref.index as i64).raw(),
-            value: RawValue::from(hash_fields(&predicate.to_fields())),
+            value: RawValue::from(hash_tagged(
+                HashDomain::CustomPredicate,
+                &predicate.to_fields(),
+            )),
             proof: mtp.clone(),
         };
         self.mtp.set_targets(pw, &mtp_claim)?;
@@ -1042,7 +1048,7 @@ impl Flattenable for CustomPredicateEntryTarget {
 
 impl CustomPredicateEntryTarget {
     pub fn hash(&self, builder: &mut CircuitBuilder) -> HashOutTarget {
-        builder.hash_n_to_hash_no_pad::<PoseidonHash>(self.flatten())
+        hash_tagged_target(builder, HashDomain::CustomPredicateEntry, &self.flatten())
     }
 }
 
@@ -1508,13 +1514,15 @@ pub trait CircuitBuilderPod<F: RichField + Extendable<D>, const D: usize> {
     /// Like `vec_ref` but for wide rows: random-accesses a precomputed hash of each entry, then
     /// materializes the selected row via a witness generator and constrains its hash. Cheaper than
     /// `vec_ref` when each entry has many fields, since random access runs only over the 4-field
-    /// hashes. The caller is responsible for precomputing `ts_flattened` and `ts_hashes` once and
-    /// reusing the same slices across multiple lookups. Returns the materialized row alongside
+    /// hashes. Each entry's hash is `hash_tagged(domain, flattened entry)`. The caller is
+    /// responsible for precomputing `ts_flattened` and `ts_hashes` once and reusing the same
+    /// slices across multiple lookups. Returns the materialized row alongside
     /// the selected hash (already constrained equal to the row's hash) so callers that need to
     /// re-use the hash downstream can avoid re-computing it.
     fn vec_ref_projected<T: Flattenable>(
         &mut self,
         params: &Params,
+        domain: HashDomain,
         ts_flattened: &[Vec<Target>],
         ts_hashes: &[HashOutTarget],
         i: &IndexTarget,
@@ -1911,8 +1919,7 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
 
     fn hash_values(&mut self, x: ValueTarget, y: ValueTarget) -> ValueTarget {
         ValueTarget::from_slice(
-            &self
-                .hash_n_to_hash_no_pad::<PoseidonHash>([x.elements, y.elements].concat())
+            &hash_tagged_target(self, HashDomain::HashOp, &[x.elements, y.elements].concat())
                 .elements,
         )
     }
@@ -1977,6 +1984,7 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
     fn vec_ref_projected<T: Flattenable>(
         &mut self,
         params: &Params,
+        domain: HashDomain,
         ts_flattened: &[Vec<Target>],
         ts_hashes: &[HashOutTarget],
         i: &IndexTarget,
@@ -1984,8 +1992,7 @@ impl CircuitBuilderPod<F, D> for CircuitBuilder {
         assert_eq!(ts_flattened.len(), ts_hashes.len());
         let selected_hash = self.vec_ref(params, ts_hashes, i);
         let selected_flattened = self.add_virtual_targets(T::size(params));
-        let selected_flattened_hash =
-            self.hash_n_to_hash_no_pad::<PoseidonHash>(selected_flattened.clone());
+        let selected_flattened_hash = hash_tagged_target(self, domain, &selected_flattened);
         self.connect_hashes(selected_hash, selected_flattened_hash);
         let result = T::from_flattened(params, &selected_flattened);
         self.add_simple_generator(TableGetGenerator::new(

@@ -560,7 +560,10 @@ fn evidence_custom_predicate_definition_is_bound_to_batch_id_and_index() {
             pw.target_values.insert(t, v);
         }
         use crate::middleware::ToFields;
-        let value = middleware::hash_fields(&content.to_fields());
+        let value = middleware::hash_tagged(
+            middleware::HashDomain::CustomPredicate,
+            &content.to_fields(),
+        );
         for (t, v) in target.mtp.value.elements.iter().zip(value.0) {
             pw.target_values.insert(*t, v);
         }

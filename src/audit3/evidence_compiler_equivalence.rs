@@ -540,14 +540,16 @@ fn do_modules_compile_faithfully() {
         std::slice::from_ref(&events),
     )
     .unwrap();
-    // DO pins this events batch id (libs/txlib/src/predicates/mod.rs).
+    // DO pins this events batch id (libs/txlib/src/predicates/mod.rs). It changed with
+    // domain-tagged hashing (it was 0xc2b96ca2…0ace65), so DO's pin must be updated with it.
     assert_eq!(
         h,
-        "0xc2b96ca2c6970e4e950d09408011691c21b6c9c24610e74aec471ea53e0ace65"
+        "0xe1a3ba1d2ba0951ea52db948705398a420b967a09a4e1d6efd511a6867f35bd4"
     );
+    // Was 0xe128a297…4b2077 before domain-tagged hashing.
     assert_eq!(
         format!("{:#}", rekey.batch.id()),
-        "0xe128a2974a02f7fab267756d1b18d077a8c95d53f33518ce5fed53269c4b2077"
+        "0x8a2e1c9e92e2e90b01acb0d07ffc3220172ff30ef12024c21ce9d8d3674e26fa"
     );
     // No DO predicate needs splitting: every source statement is in the batch verbatim.
     assert!(events.splits.is_empty() && rekey.splits.is_empty() && txlib.splits.is_empty());

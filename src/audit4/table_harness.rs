@@ -44,9 +44,9 @@ use crate::{
         recursion::{InnerCircuit, VerifiedProofTarget},
     },
     middleware::{
-        self, hash_fields, Hash, InputPodOpenStatement, NativeOperation, NativePredicate,
-        OperationType, Params, ParamsContainers, ParamsMerkleProofs, Predicate, RawValue, F,
-        VALUE_INT_TAG,
+        self, hash_tagged, Hash, HashDomain, InputPodOpenStatement, NativeOperation,
+        NativePredicate, OperationType, Params, ParamsContainers, ParamsMerkleProofs, Predicate,
+        RawValue, F, VALUE_INT_TAG,
     },
 };
 
@@ -149,7 +149,7 @@ impl RawSt {
             .collect()
     }
     pub fn hash(&self) -> Hash {
-        hash_fields(&self.flatten())
+        hash_tagged(HashDomain::Statement, &self.flatten())
     }
 }
 

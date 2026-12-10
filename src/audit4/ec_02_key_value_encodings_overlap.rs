@@ -53,6 +53,7 @@ use crate::{
 };
 
 #[test]
+#[should_panic(expected = "assertion `left == right` failed")]
 fn poc_secret_key_zero_and_its_public_key_have_the_same_value() {
     let sk = SecretKey(BigUint::ZERO);
     let pk = sk.public_key();
@@ -74,6 +75,7 @@ fn poc_secret_key_zero_and_its_public_key_have_the_same_value() {
 }
 
 #[test]
+#[should_panic(expected = "assertion `left == right` failed")]
 fn poc_string_and_secret_key_have_the_same_value() {
     // 9 chunks of "4 text bytes + 3 NUL bytes", then 3 text bytes. `hash_str` appends 0x01.
     let chunks = [

@@ -12,23 +12,22 @@ use std::iter;
 
 use plonky2::{
     field::types::Field,
-    hash::{
-        hash_types::{HashOut, HashOutTarget, NUM_HASH_OUT_ELTS},
-        hashing::PlonkyPermutation,
-        poseidon::PoseidonHash,
-    },
+    hash::hash_types::{HashOut, HashOutTarget},
     iop::{
         target::{BoolTarget, Target},
         witness::{PartialWitness, WitnessWrite},
     },
-    plonk::{circuit_builder::CircuitBuilder, config::AlgebraicHasher},
+    plonk::circuit_builder::CircuitBuilder,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
     backends::plonky2::{
         basetypes::D,
-        circuits::common::{CircuitBuilderPod, ValueTarget},
+        circuits::{
+            common::{CircuitBuilderPod, ValueTarget},
+            hash::hash_tagged_target,
+        },
         error::{Error, Result},
         primitives::merkletree::{
             last_sibling_index, MerkleClaimAndProof, MerkleTreeOp, MerkleTreeStateTransitionProof,
@@ -36,7 +35,7 @@ use crate::{
         },
     },
     measure_gates_begin, measure_gates_end,
-    middleware::{EMPTY_HASH, EMPTY_VALUE, F, HASH_SIZE},
+    middleware::{HashDomain, EMPTY_HASH, EMPTY_VALUE, F, HASH_SIZE},
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -285,7 +284,6 @@ fn compute_root_from_leaf(
     // Convenience constants
     let zero = builder.zero();
     let one = builder.one();
-    let two = builder.two();
 
     // Generate/constrain sibling selectors
     let sibling_selectors = siblings
@@ -323,8 +321,7 @@ fn compute_root_from_leaf(
         let input_2: Vec<Target> = (0..HASH_SIZE)
             .map(|j| builder.select(path[i], h.elements[j], sibling.elements[j]))
             .collect();
-        let new_h =
-            hash_with_flag_target::<PoseidonHash>(builder, two, [input_1, input_2].concat());
+        let new_h = node_hash_target(builder, &input_1, &input_2);
 
         let h_targ: Vec<Target> = (0..HASH_SIZE)
             .map(|j| builder.select(*selector, new_h.elements[j], h.elements[j]))
@@ -367,56 +364,22 @@ pub fn kv_hash_target(
     key: &ValueTarget,
     value: &ValueTarget,
 ) -> HashOutTarget {
-    let inputs = key
+    let inputs: Vec<Target> = key
         .elements
         .iter()
         .chain(value.elements.iter())
         .cloned()
         .collect();
-    let one = builder.one();
-    hash_with_flag_target::<PoseidonHash>(builder, one, inputs)
+    hash_tagged_target(builder, HashDomain::MerkleLeaf, &inputs)
 }
 
-/// Circuit matching the `merkletree::hash_with_flag` function. Variation of
-/// Poseidon hash which takes as input 1 Goldilock element as a flag, and 8
-/// Goldilocks elements as inputs to the hash. Performs the hashing in a single
-/// gate.
-/// The function is a fork of
-/// [hash_n_to_m_no_pad](https://github.com/0xPolygonZero/plonky2/tree/5d9da5a65bbcba2c66eb29c035090eb2e9ccb05f/plonky2/src/hash/hashing.rs#L118)
-/// from plonky2.
-fn hash_with_flag_target<H: AlgebraicHasher<F>>(
+/// Circuit version of `merkletree::node_hash`.
+fn node_hash_target(
     builder: &mut CircuitBuilder<F, D>,
-    flag: Target,
-    inputs: Vec<Target>,
+    left: &[Target],
+    right: &[Target],
 ) -> HashOutTarget {
-    assert_eq!(inputs.len(), H::AlgebraicPermutation::RATE);
-
-    // here we set `state` to a  `SPONGE_RATE+SPONGE_CAPACITY` (8+4=12) in our
-    // case to a vector of repeated `flag` value. Later at the absorption step,
-    // it will fit the inputs values at positions 0-8, keeping the flag values
-    // at positions 8-12.
-    let mut state = H::AlgebraicPermutation::new(core::iter::repeat(flag));
-
-    // Absorb all input chunks.
-    for input_chunk in inputs.chunks(H::AlgebraicPermutation::RATE) {
-        // Overwrite the first r elements with the inputs. This differs from a standard sponge,
-        // where we would xor or add in the inputs. This is a well-known variant, though,
-        // sometimes called "overwrite mode".
-        state.set_from_slice(input_chunk, 0);
-        state = builder.permute::<H>(state);
-    }
-
-    // Squeeze until we have the desired number of outputs.
-    let mut outputs = Vec::with_capacity(NUM_HASH_OUT_ELTS);
-    loop {
-        for &s in state.squeeze() {
-            outputs.push(s);
-            if outputs.len() == NUM_HASH_OUT_ELTS {
-                return HashOutTarget::from_vec(outputs);
-            }
-        }
-        state = builder.permute::<H>(state);
-    }
+    hash_tagged_target(builder, HashDomain::MerkleNode, &[left, right].concat())
 }
 
 /// Verifies that the merkletree state transition (from old_root to new_root)
@@ -582,11 +545,7 @@ pub fn verify_merkle_state_transition_circuit(
     let empty_delete = builder.and(is_deletion, not_case_ii);
     let check_opening = builder.and(empty_delete, not_at_root);
     let [left, right] = proof.last_sibling_children;
-    let opened = hash_with_flag_target::<PoseidonHash>(
-        builder,
-        two,
-        [left.elements, right.elements].concat(),
-    );
+    let opened = node_hash_target(builder, &left.elements, &right.elements);
     builder.conditional_assert_eq_flattenable(check_opening.target, &opened, &last_sibling);
 
     measure_gates_end!(builder, measure);
@@ -1843,17 +1802,17 @@ pub mod tests {
         let mtp0: MerkleTreeStateTransitionProof = serde_json::from_str(
             r#"{
             "op":"Insert",
-            "old_root":"1a3770fb451cc268188c073a6352aa4b35beadf20e5989a2996bdd904fffadf5",
+            "old_root":"ce5dad72ed90f68433bb5dd2ea5f9ebe40662ca3fc7f332c8fab897592d11c2e",
             "op_proof":{
                 "existence":false,
-                "siblings":["5d255b153d7fe694d31e937b1d5d00817e253f4ef13d17fb5420fe8e1d0d9e26"],
+                "siblings":["d4680fc9f1f5c1d932d1edceee8300aeab5bbd4748e5f53fc3db27ce4ff1a08e"],
                 "other_leaf":null
             },
-            "new_root":"d3fb1acab11597c2aa4360a993a4fd442d30f465be6344ffb19e109fa472a054",
+            "new_root":"a0e7d2b3b446a0b8c63152a5ae91a46535439c0054aeada52a00a005f609ada2",
             "op_key":"6fedd0b4ba63ea956a48f6a9c9e8a246b6557998c503ac446c08c2914a6a7f6a",
             "op_value":"6fedd0b4ba63ea956a48f6a9c9e8a246b6557998c503ac446c08c2914a6a7f6a",
             "value":null,
-            "siblings":["5d255b153d7fe694d31e937b1d5d00817e253f4ef13d17fb5420fe8e1d0d9e26"]
+            "siblings":["d4680fc9f1f5c1d932d1edceee8300aeab5bbd4748e5f53fc3db27ce4ff1a08e"]
             }"#,
         )
         .unwrap();

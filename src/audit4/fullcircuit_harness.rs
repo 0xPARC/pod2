@@ -99,9 +99,9 @@ use crate::{
     },
     frontend::MainPodBuilder,
     middleware::{
-        self, containers::Array, hash_fields, AnchoredKey, Hash, IntroPredicateRef, Key,
-        MainPodInputs, MainPodProver, NativeOperation, NativePredicate, OperationType, Params, Pod,
-        PodType, Predicate, StatementArg, ToFields, VDSet, Value, BASE_PARAMS, EMPTY_HASH, F,
+        self, containers::Array, hash_tagged, AnchoredKey, Hash, HashDomain, IntroPredicateRef,
+        Key, MainPodInputs, MainPodProver, NativeOperation, NativePredicate, OperationType, Params,
+        Pod, PodType, Predicate, StatementArg, ToFields, VDSet, Value, BASE_PARAMS, EMPTY_HASH, F,
     },
 };
 
@@ -379,7 +379,7 @@ impl RawSt {
         }
         Self {
             pred,
-            pred_hash: hash_fields(&pred).0,
+            pred_hash: hash_tagged(HashDomain::Predicate, &pred).0,
             args: a,
             kinds,
         }
@@ -403,7 +403,7 @@ impl RawSt {
             .collect()
     }
     pub(crate) fn hash(&self) -> Hash {
-        hash_fields(&self.flatten())
+        hash_tagged(HashDomain::Statement, &self.flatten())
     }
     /// What `normalize_statement_circuit` turns this raw statement into.
     pub(crate) fn normalized(&self, is_main: bool, vd_hash: Hash) -> Self {

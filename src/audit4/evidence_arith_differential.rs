@@ -42,11 +42,7 @@
 
 use std::panic::{self, catch_unwind, AssertUnwindSafe};
 
-use plonky2::{
-    field::types::{Field, PrimeField64},
-    hash::poseidon::PoseidonHash,
-    plonk::config::Hasher,
-};
+use plonky2::field::types::{Field, PrimeField64};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -114,8 +110,8 @@ fn hash2(a: &Raw, b: &Raw) -> Raw {
         .chain(b.iter())
         .map(|x| F::from_canonical_u64(*x))
         .collect();
-    PoseidonHash::hash_no_pad(&input)
-        .elements
+    crate::middleware::hash_tagged(crate::middleware::HashDomain::HashOp, &input)
+        .0
         .map(|e| e.to_canonical_u64())
 }
 

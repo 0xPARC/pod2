@@ -18,17 +18,47 @@ We use `-1` as a tag in the last limb in order to distinguish the encoding of 0 
 
 On the backend, a boolean is stored as an integer, either 0 or 1; so logical operations on booleans are also inexpensive.
 
+## Hashing
+
+Every hash POD2 computes belongs to a *domain*, and the Plonky2 backend uses one Poseidon
+construction for all of them:
+
+$$\texttt{hash}_d(x_0, \dots, x_{n-1}),$$
+
+a Poseidon sponge (rate 8, capacity 4) in overwrite mode whose initial state has a zero rate and
+the capacity $[\texttt{tag}(d), n, 0, 0]$. The input is absorbed 8 elements at a time, each
+block overwriting the first elements of the rate followed by a permutation (an empty input
+takes one permutation), and the hash is the first 4 elements of the rate.
+
+The input never writes the capacity, so each pair (domain, input length) is a separate
+function: a hash in one domain can't equal a hash in another, and an input can't collide with a
+longer input that extends it. The domains and their tags are:
+
+| tag | domain | input |
+|-----|--------|-------|
+| 1 | Merkle leaf | `key ‖ value` |
+| 2 | Merkle intermediate node | `left ‖ right` |
+| 3 | string (values and dictionary keys) | the packed bytes, below |
+| 4 | public key | the point's `x ‖ u` coordinates |
+| 5 | secret key | the scalar's 32-bit limbs |
+| 6 | the `Hash` operation | `a ‖ b` |
+| 7 | predicate | the predicate's field encoding |
+| 8 | custom predicate | the predicate definition (its value in the batch's Merkle tree) |
+| 9 | statement | the statement's field encoding |
+| 10 | verifier data | a circuit's `circuit_digest ‖ constants_sigmas_cap` |
+| 11, 12 | MainPOD circuit internals | custom predicate table entries, operation queries |
+
 ## Strings
 
 The backend encoding stores strings as hashes.  For this reason, string operations (substrings, accessing individual characters) are hard to verify in-circuit.  The POD2 system does not provide methods for manipulating strings.
 
 In other words: As POD2 sees it, two strings are either equal or not equal.  There are no other relationships between strings.
 
-In the case of the Plonky2 backend, a string is converted to a sequence of bytes with the byte `0x01` appended as  padding, then the bytes are split into 7-byte chunks starting from the left, these chunks then being interpreted as integers in little-endian form, each of which is naturally an element of `GoldilocksField`, whence the resulting sequence may be hashed via the Poseidon hash function. Symbolically, given a string $s$, its hash is defined by
+In the case of the Plonky2 backend, a string is converted to a sequence of bytes with the byte `0x01` appended as  padding, then the bytes are split into 7-byte chunks starting from the left, these chunks then being interpreted as integers in little-endian form, each of which is naturally an element of `GoldilocksField`, whence the resulting sequence is hashed in the string domain. Symbolically, given a string $s$, its hash is defined by
 
-$$\texttt{poseidon}(\texttt{map}\ (\iota\circ\jmath_\texttt{le-bytes->int})\ \texttt{chunks}_7(\jmath_\texttt{string->bytes}(s)\ \texttt{++}\ [\texttt{0x01}])),$$
+$$\texttt{hash}_\texttt{string}(\texttt{map}\ (\iota\circ\jmath_\texttt{le-bytes->int})\ \texttt{chunks}_7(\jmath_\texttt{string->bytes}(s)\ \texttt{++}\ [\texttt{0x01}])),$$
 
-where `poseidon` is the Poseidon instance used by Plonky2, $\iota$ is as above, $\texttt{chunks}_{n}:[\texttt{u8}]\rightarrow [[\texttt{u8}]]$ is defined such that[^aux]
+where $\texttt{hash}_\texttt{string}$ is the hash of the string domain (see [Hashing](#hashing)), $\iota$ is as above, $\texttt{chunks}_{n}:[\texttt{u8}]\rightarrow [[\texttt{u8}]]$ is defined such that[^aux]
 
 $$\texttt{chunks}_n(v) = \textup{if}\ v = [\ ]\ \textup{then}\ [\ ]\ \textup{else}\ [\texttt{take}_n v]\ \texttt{++}\ \texttt{chunks}_n(\texttt{drop}_n v),$$
 
@@ -41,8 +71,8 @@ and $\jmath_\texttt{string->bytes}$ is the canonical mapping of a string to its 
 ## Keys and predicates
 
 A `PublicKey` (an elliptic curve point) and a `SecretKey` (a scalar) are
-represented by the Poseidon hash of their field element representation.  A
-`Predicate` is represented by the hash of the predicate (see
+represented by the hash of their field element representation, each in its own domain.  A
+`Predicate` is represented by the hash of the predicate in the predicate domain (see
 [custom predicates](./customhash.md)).
 
 ## Compound types

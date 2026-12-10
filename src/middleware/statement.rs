@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use strum_macros::FromRepr;
 
 use crate::middleware::{
-    self, hash_fields, AnchoredKey, CustomPredicateRef, Error, Hash, Params, Result, ToFields,
-    Value, F, VALUE_SIZE,
+    self, hash_tagged, AnchoredKey, CustomPredicateRef, Error, Hash, HashDomain, Params, Result,
+    ToFields, Value, F, VALUE_SIZE,
 };
 
 pub const STATEMENT_ARG_F_LEN: usize = 8;
@@ -274,7 +274,7 @@ impl ToFields for Predicate {
 
 impl Predicate {
     pub fn hash(&self) -> middleware::Hash {
-        hash_fields(&self.to_fields())
+        hash_tagged(HashDomain::Predicate, &self.to_fields())
     }
 }
 
@@ -522,7 +522,7 @@ impl Statement {
         Ok(st)
     }
     pub fn hash(&self) -> Hash {
-        hash_fields(&self.to_fields())
+        hash_tagged(HashDomain::Statement, &self.to_fields())
     }
 }
 
@@ -531,7 +531,7 @@ impl ToFields for Statement {
     /// `None` up to `max_statement_args` and `kinds` from [`statement_arg_kinds_field`].
     fn to_fields(&self) -> Vec<F> {
         let args = self.args();
-        let predicate_hash = hash_fields(&self.predicate().to_fields());
+        let predicate_hash = self.predicate().hash();
         let mut fields = predicate_hash.0.to_vec();
         fields.extend(args.iter().flat_map(|arg| arg.to_fields()));
         fields.resize_with(Params::statement_size() - 1, || F::ZERO);

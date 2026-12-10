@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backends::plonky2::error::{Error, Result},
     middleware::{
-        self, hash_fields, statement_arg_kinds_field, Hash, NativePredicate, Predicate,
+        self, hash_tagged, statement_arg_kinds_field, Hash, HashDomain, NativePredicate, Predicate,
         StatementArg, ToFields, ValueRef, BASE_PARAMS,
     },
 };
@@ -34,7 +34,7 @@ impl Statement {
         }
     }
     pub fn hash(&self) -> Hash {
-        hash_fields(&self.to_fields())
+        hash_tagged(HashDomain::Statement, &self.to_fields())
     }
 }
 

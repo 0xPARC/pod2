@@ -4,15 +4,9 @@ use std::{collections::HashMap, fmt, iter::IntoIterator};
 
 use anyhow::anyhow;
 use itertools::zip_eq;
-use plonky2::{
-    field::types::Field,
-    hash::{
-        hash_types::NUM_HASH_OUT_ELTS, hashing::PlonkyPermutation, poseidon::PoseidonPermutation,
-    },
-};
 use serde::{Deserialize, Serialize};
 
-use crate::middleware::{Hash, RawValue, EMPTY_HASH, EMPTY_VALUE, F};
+use crate::middleware::{hash_tagged, Hash, HashDomain, RawValue, EMPTY_HASH, EMPTY_VALUE};
 
 pub mod circuit;
 pub use circuit::*;
@@ -792,49 +786,17 @@ pub(crate) fn apply_op(
     Ok(new_root)
 }
 
-/// Hash function for key-value pairs. Different branch pair hashes to
-/// mitigate fake proofs.
+/// Hash of a leaf: `key ‖ value` in [`HashDomain::MerkleLeaf`]. An empty slot is `EMPTY_HASH`.
+/// Leaves and intermediate nodes are in different domains, so a leaf can't pass for a node.
 pub fn kv_hash(key: &RawValue, value: Option<RawValue>) -> Hash {
     value
-        .map(|v| hash_with_flag(F::ONE, &[key.0.to_vec(), v.0.to_vec()].concat()))
+        .map(|v| hash_tagged(HashDomain::MerkleLeaf, &[key.0, v.0].concat()))
         .unwrap_or(EMPTY_HASH)
 }
 
-/// Variation of Poseidon hash which takes as input 1 Goldilock element as a
-/// flag, and 8 Goldilocks elements as inputs to the hash. Performs the hashing
-/// in a single gate.
-/// The function is a fork of
-/// [hash_n_to_m_no_pad](https://github.com/0xPolygonZero/plonky2/tree/5d9da5a65bbcba2c66eb29c035090eb2e9ccb05f/plonky2/src/hash/hashing.rs#L30)
-/// from plonky2.
-fn hash_with_flag(flag: F, inputs: &[F]) -> Hash {
-    assert_eq!(
-        inputs.len(),
-        <PoseidonPermutation<F> as PlonkyPermutation<F>>::RATE
-    );
-
-    // this will set `perm` to a  `SPONGE_RATE+SPONGE_CAPACITY` (8+4=12) in our
-    // case to a vector of repeated `flag` value. Later at the absorption step,
-    // it will fit the inputs values at positions 0-8, keeping the flag values
-    // at positions 8-12.
-    let mut perm = <PoseidonPermutation<F> as PlonkyPermutation<F>>::new(core::iter::repeat(flag));
-
-    // Absorb all input chunks.
-    for input_chunk in inputs.chunks(<PoseidonPermutation<F> as PlonkyPermutation<F>>::RATE) {
-        perm.set_from_slice(input_chunk, 0);
-        perm.permute();
-    }
-
-    // Squeeze until we have the desired number of outputs.
-    let mut outputs = Vec::new();
-    loop {
-        for &item in perm.squeeze() {
-            outputs.push(item);
-            if outputs.len() == NUM_HASH_OUT_ELTS {
-                return Hash(crate::middleware::HashOut::from_vec(outputs).elements);
-            }
-        }
-        perm.permute();
-    }
+/// Hash of an intermediate node: `left ‖ right` in [`HashDomain::MerkleNode`].
+pub(crate) fn node_hash(left: &Hash, right: &Hash) -> Hash {
+    hash_tagged(HashDomain::MerkleNode, &[left.0, right.0].concat())
 }
 
 impl MerkleTree {
@@ -970,18 +932,17 @@ impl MerkleProof {
         let h = kv_hash(key, value);
         self.compute_root_from_node(&h, path)
     }
-    fn compute_root_from_node(&self, node_hash: &Hash, path: Vec<bool>) -> Result<Hash> {
+    fn compute_root_from_node(&self, start: &Hash, path: Vec<bool>) -> Result<Hash> {
         if self.siblings.len() > MAX_DEPTH {
             return Err(Error::max_depth());
         }
-        let mut h = *node_hash;
+        let mut h = *start;
         for (i, sibling) in self.siblings.iter().enumerate().rev() {
-            let input: Vec<F> = if path[i] {
-                [sibling.0, h.0].concat()
+            h = if path[i] {
+                node_hash(sibling, &h)
             } else {
-                [h.0, sibling.0].concat()
+                node_hash(&h, sibling)
             };
-            h = hash_with_flag(F::TWO, &input);
         }
         Ok(h)
     }
@@ -1152,8 +1113,7 @@ impl Intermediate {
                 right,
             };
         }
-        let input: Vec<F> = [left.0.to_vec(), right.0.to_vec()].concat();
-        let hash = hash_with_flag(F::TWO, &input);
+        let hash = node_hash(&left, &right);
         Self { hash, left, right }
     }
 }
@@ -1196,10 +1156,12 @@ pub mod tests {
     use std::cmp::Ordering;
 
     use itertools::Itertools;
+    use plonky2::field::types::Field;
     use rand::{seq::SliceRandom, Rng, SeedableRng};
     use rand_chacha::ChaCha20Rng;
 
     use super::*;
+    use crate::middleware::F;
 
     #[test]
     fn test_merkletree() -> Result<()> {

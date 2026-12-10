@@ -71,6 +71,7 @@ fn split(pred: &Predicate) -> (Value, Value) {
 /// PoC: `Hash(a, b, c)` holds (natively and so in the circuit, which computes the same
 /// Poseidon) with `c` the hash of a native predicate and of a custom predicate.
 #[test]
+#[should_panic(expected = "assertion `left == right` failed")]
 fn poc_hash_statement_opens_predicate_hashes() {
     let batch = CustomPredicateBatch::new("b".to_string(), vec![CustomPredicate::empty()]);
     let custom = Predicate::Custom(batch.predicate_ref_by_index(0).unwrap());
@@ -85,6 +86,7 @@ fn poc_hash_statement_opens_predicate_hashes() {
 
 /// PoC: a 7-byte string and `Native(False)` are the same value.
 #[test]
+#[should_panic(expected = "assertion `left == right` failed")]
 fn poc_string_equals_predicate_value() {
     let s = "\u{1}\0\0\0\0\0\0";
     let pred = Predicate::Native(NativePredicate::False);
