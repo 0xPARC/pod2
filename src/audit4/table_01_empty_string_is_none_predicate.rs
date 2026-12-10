@@ -52,7 +52,7 @@ use crate::{
     backends::plonky2::{
         basetypes::{C, D},
         circuits::{
-            common::{CircuitBuilderPod, StatementTarget},
+            common::{CircuitBuilderPod, Flattenable, StatementTarget},
             mainpod::make_custom_statement_circuit,
         },
         mainpod as backend,
@@ -126,7 +126,7 @@ fn poc_wildcard_predicate_bound_to_empty_string_accepts_none() {
         .collect();
     let (st, _op_type) =
         make_custom_statement_circuit(&params, &mut builder, &cp_target, &op_args, &args).unwrap();
-    let st_fields = st.hash_fields(&mut builder);
+    let st_fields = st.pack(&mut builder).flatten();
     builder.register_public_inputs(&st_fields);
 
     let mut pw = PartialWitness::<F>::new();
