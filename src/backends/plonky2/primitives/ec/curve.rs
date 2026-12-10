@@ -9,6 +9,7 @@ use std::{
     sync::LazyLock,
 };
 
+use itertools::Itertools;
 use num::{bigint::BigUint, Num, One};
 use num_bigint::RandBigInt;
 use plonky2::{
@@ -18,7 +19,6 @@ use plonky2::{
         ops::Square,
         types::{Field, Field64, PrimeField},
     },
-    hash::poseidon::PoseidonHash,
     iop::{generator::SimpleGenerator, target::BoolTarget, witness::WitnessWrite},
     plonk::circuit_builder::CircuitBuilder,
     util::serialization::{Read, Write},
@@ -27,14 +27,17 @@ use rand::rngs::OsRng;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::backends::plonky2::{
-    circuits::common::ValueTarget,
-    primitives::ec::{
-        bits::BigUInt320Target,
-        field::{get_nnf_target, CircuitBuilderNNF, OEFTarget},
-        gates::curve::{ECAddHomogOffsetGate, ECAddXuGate},
+use crate::{
+    backends::plonky2::{
+        circuits::{common::ValueTarget, hash::hash_tagged_target},
+        primitives::ec::{
+            bits::BigUInt320Target,
+            field::{get_nnf_target, CircuitBuilderNNF, OEFTarget},
+            gates::curve::{ECAddHomogOffsetGate, ECAddXuGate},
+        },
+        Error,
     },
-    Error,
+    middleware::HashDomain,
 };
 
 type ECField = QuinticExtension<GoldilocksField>;
@@ -480,15 +483,17 @@ impl PointTarget {
             checked_in_subgroup: false,
         }
     }
+    /// The raw value of the public key this point is: its `x ‖ u` coordinates hashed in
+    /// [`HashDomain::PublicKey`].
     pub fn to_value(&self, builder: &mut CircuitBuilder<GoldilocksField, 2>) -> ValueTarget {
-        let hash = builder.hash_n_to_hash_no_pad::<PoseidonHash>(
-            self.x
-                .components
-                .iter()
-                .chain(self.u.components.iter())
-                .cloned()
-                .collect(),
-        );
+        let fields = self
+            .x
+            .components
+            .iter()
+            .chain(self.u.components.iter())
+            .copied()
+            .collect_vec();
+        let hash = hash_tagged_target(builder, HashDomain::PublicKey, &fields);
         ValueTarget::from_slice(&hash.elements)
     }
 }

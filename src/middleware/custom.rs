@@ -8,8 +8,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::{
     backends::plonky2::primitives::merkletree::MerkleTree,
     middleware::{
-        hash_fields, Error, Hash, Key, NativePredicate, Params, Predicate, RawValue, Result,
-        ToFields, Value, BASE_PARAMS, F, VALUE_SIZE,
+        hash_tagged, Error, Hash, HashDomain, Key, NativePredicate, Params, Predicate, RawValue,
+        Result, ToFields, Value, BASE_PARAMS, F, VALUE_SIZE,
     },
 };
 
@@ -472,7 +472,7 @@ impl CustomPredicateBatchData {
         // module batches.
         const PARALLEL_HASH_MIN_PREDICATES: usize = 8;
         let hash_entry = |(index, pred): (usize, &CustomPredicate)| {
-            let cp_hash = hash_fields(&pred.to_fields());
+            let cp_hash = hash_tagged(HashDomain::CustomPredicate, &pred.to_fields());
             (Value::from(index as i64).raw(), Value::from(cp_hash).raw())
         };
         let kvs: HashMap<RawValue, RawValue> = if predicates.len() >= PARALLEL_HASH_MIN_PREDICATES {

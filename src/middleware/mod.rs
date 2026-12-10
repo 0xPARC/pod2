@@ -180,8 +180,12 @@ impl From<&TypedValue> for RawValue {
             TypedValue::Int(v) => RawValue::from(*v),
             TypedValue::Container(d) => RawValue::from(d.commitment()),
             TypedValue::Untyped(v) => *v,
-            TypedValue::PublicKey(p) => RawValue::from(hash_fields(&p.as_fields())),
-            TypedValue::SecretKey(sk) => RawValue::from(hash_fields(&sk.to_limbs())),
+            TypedValue::PublicKey(p) => {
+                RawValue::from(hash_tagged(HashDomain::PublicKey, &p.as_fields()))
+            }
+            TypedValue::SecretKey(sk) => {
+                RawValue::from(hash_tagged(HashDomain::SecretKey, &sk.to_limbs()))
+            }
             TypedValue::Predicate(p) => RawValue::from(p.hash()),
         }
     }

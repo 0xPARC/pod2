@@ -168,7 +168,7 @@ pub(crate) fn operation_verify(
         .collect();
     let prev_statement_hashes_target: Vec<_> = prev_statement_flatteneds_target
         .iter()
-        .map(|flat| builder.hash_n_to_hash_no_pad::<PoseidonHash>(flat.clone()))
+        .map(|flat| hash_tagged_target(&mut builder, HashDomain::Statement, flat))
         .collect();
 
     let merkle_proofs_target = MerkleProofsTarget {
@@ -2175,7 +2175,7 @@ fn helper_verify_operation_through_aux_table(
         .collect();
     let prev_statement_hashes_target: Vec<_> = prev_statement_flatteneds_target
         .iter()
-        .map(|flat| builder.hash_n_to_hash_no_pad::<PoseidonHash>(flat.clone()))
+        .map(|flat| hash_tagged_target(&mut builder, HashDomain::Statement, flat))
         .collect();
 
     let custom_predicates_target: Vec<_> = (0..params.max_custom_predicates)
@@ -2465,7 +2465,7 @@ fn inherited_statements_root(max_input_pods: usize, is_main: bool, extend: bool)
         ValueRef::Literal(1.into()),
         ValueRef::Literal(2.into()),
     ));
-    let false_hash = crate::middleware::hash_fields(&false_statement.to_fields());
+    let false_hash = false_statement.hash();
     let false_tree = MerkleTree::new(&std::collections::HashMap::from([(
         RawValue::from(0),
         RawValue::from(false_hash),
