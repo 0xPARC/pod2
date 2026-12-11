@@ -42,6 +42,10 @@
 //! Prefix the hashed lists with a per-type tag (as the aux query hashes already do), and
 //! reject non-canonical chunks in `ec_field_from_bytes`.
 
+// Most PoCs here are release-only (debug builds panic first), so some imports and helpers
+// are unused in debug builds.
+#![cfg_attr(debug_assertions, allow(unused_imports, dead_code))]
+
 use num::BigUint;
 
 use crate::{

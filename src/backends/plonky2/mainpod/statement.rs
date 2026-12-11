@@ -115,9 +115,9 @@ impl TryFrom<Statement> for middleware::Statement {
                     .map(|arg| match arg {
                         StatementArg::Literal(v) => Ok(ValueRef::Literal(v)),
                         StatementArg::Key(k) => Ok(ValueRef::Key(k)),
-                        StatementArg::None => Err(Error::custom(format!(
-                            "Invalid number of arguments in custom predicate"
-                        ))),
+                        StatementArg::None => Err(Error::custom(
+                            "Invalid number of arguments in custom predicate".to_string(),
+                        )),
                     })
                     .collect::<Result<_>>()?;
                 S::Custom(cpr, args)
@@ -136,9 +136,9 @@ impl TryFrom<Statement> for middleware::Statement {
                     .map(|arg| match arg {
                         SA::Literal(v) => Ok(ValueRef::Literal(v)),
                         SA::Key(k) => Ok(ValueRef::Key(k)),
-                        StatementArg::None => Err(Error::custom(format!(
-                            "Invalid number of arguments in intro predicate"
-                        ))),
+                        StatementArg::None => Err(Error::custom(
+                            "Invalid number of arguments in intro predicate".to_string(),
+                        )),
                     })
                     .collect::<Result<_>>()?;
                 S::Intro(ir, args)

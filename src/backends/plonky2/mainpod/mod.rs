@@ -849,9 +849,10 @@ impl Pod for MainPod {
         let rec_main_pod_verifier_circuit_data =
             &*cache_get_rec_main_pod_verifier_circuit_data(&self.params);
         if self.verifier_only != rec_main_pod_verifier_circuit_data.verifier_only {
-            return Err(Error::custom(format!(
+            return Err(Error::custom(
                 "verifier_only data doesn't match the expected data given the MainPod params"
-            )));
+                    .to_string(),
+            ));
         }
 
         // 7. verifier_data_hash is in the VDSet

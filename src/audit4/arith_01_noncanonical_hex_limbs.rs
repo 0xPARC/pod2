@@ -53,6 +53,10 @@
 //! cargo test --release --features mock --lib audit4::arith_01 -- --test-threads=2
 //! ```
 
+// Most PoCs here are release-only (debug builds panic first), so some imports and helpers
+// are unused in debug builds.
+#![cfg_attr(debug_assertions, allow(unused_imports, dead_code))]
+
 use std::collections::HashSet;
 
 use hex::{FromHex, ToHex};

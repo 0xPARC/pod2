@@ -43,8 +43,8 @@
 //! else, and the issue here is that a source file is not well represented by the batch id of
 //! the batch defined in it, as shown by the issues in this finding:
 //! - A batch can be written with different names, and the id won't change, so using the id to
-//! pin the batch when referring it from podlang is not cryptographically sound, because we
-//! refer to predicates by name and not by batch_id.number
+//!   pin the batch when referring it from podlang is not cryptographically sound, because we
+//!   refer to predicates by name and not by batch_id.number
 //! - A podlang source file can define records, but the batch_id doesn't include them
 //!
 //! For this reason I think the best solution is to use a different mechanism to

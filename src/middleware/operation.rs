@@ -256,12 +256,12 @@ pub enum Operation {
 
 pub(crate) fn sum_op(x: i64, y: i64) -> Result<i64> {
     x.checked_add(y)
-        .ok_or_else(|| Error::custom(format!("addition overflow")))
+        .ok_or_else(|| Error::custom("addition overflow".to_string()))
 }
 
 pub(crate) fn prod_op(x: i64, y: i64) -> Result<i64> {
     x.checked_mul(y)
-        .ok_or_else(|| Error::custom(format!("multiplication overflow")))
+        .ok_or_else(|| Error::custom("multiplication overflow".to_string()))
 }
 
 pub(crate) fn max_op(x: i64, y: i64) -> Result<i64> {

@@ -25,7 +25,9 @@
 //!
 //! Use `checked_add` / `checked_mul` and treat `None` as "statement doesn't hold".
 
+#[cfg(not(debug_assertions))]
 use crate::middleware::{self, Params, Statement};
+#[cfg(not(debug_assertions))]
 fn assert_native_ok(op: middleware::Operation, st: &Statement) {
     assert!(op.check(&Params::default(), st).unwrap())
 }
