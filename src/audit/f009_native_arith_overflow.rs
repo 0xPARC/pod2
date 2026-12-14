@@ -25,16 +25,13 @@
 //!
 //! Use `checked_add` / `checked_mul` and treat `None` as "statement doesn't hold".
 
-#[cfg(not(debug_assertions))]
 use crate::middleware::{self, Params, Statement};
-#[cfg(not(debug_assertions))]
 fn assert_native_ok(op: middleware::Operation, st: &Statement) {
     assert!(op.check(&Params::default(), st).unwrap())
 }
 
 /// PoC (release builds only; debug builds panic on the overflow instead).
 #[test]
-#[cfg(not(debug_assertions))]
 #[should_panic(expected = "addition overflow")]
 fn poc_native_sum_wrap_in_release() {
     let st = Statement::sum(i64::MAX, 1, i64::MIN);
@@ -45,7 +42,6 @@ fn poc_native_sum_wrap_in_release() {
 }
 
 #[test]
-#[cfg(not(debug_assertions))]
 #[should_panic(expected = "multiplication overflow")]
 fn poc_native_product_wrap_in_release() {
     let st = Statement::product(i64::MAX, 2, -2);
