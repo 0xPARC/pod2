@@ -1017,4 +1017,24 @@ mod tests {
             crate::middleware::StatementTmplArg::Literal(equal_hash)
         );
     }
+
+    #[test]
+    fn test_duplicate_pred_name() {
+        let params = Params::default();
+        let module = load_module(
+            r#"
+            One(x) = AND(
+                Equal(x, 1)
+            )
+
+            One(x) = AND(
+                Equal(x, 2)
+            )
+            "#,
+            "test",
+            &params,
+            &[],
+        )
+        .unwrap();
+    }
 }
