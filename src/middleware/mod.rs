@@ -180,8 +180,12 @@ impl From<&TypedValue> for RawValue {
             TypedValue::Int(v) => RawValue::from(*v),
             TypedValue::Container(d) => RawValue::from(d.commitment()),
             TypedValue::Untyped(v) => *v,
-            TypedValue::PublicKey(p) => RawValue::from(hash_fields(&p.as_fields())),
-            TypedValue::SecretKey(sk) => RawValue::from(hash_fields(&sk.to_limbs())),
+            TypedValue::PublicKey(p) => {
+                RawValue::from(hash_tagged(HashDomain::PublicKey, &p.as_fields()))
+            }
+            TypedValue::SecretKey(sk) => {
+                RawValue::from(hash_tagged(HashDomain::SecretKey, &sk.to_limbs()))
+            }
             TypedValue::Predicate(p) => RawValue::from(p.hash()),
         }
     }
@@ -1017,8 +1021,10 @@ impl Params {
         HASH_SIZE + 2
     }
 
+    /// Size of the field encoding of a statement: the predicate hash, the arguments, and the
+    /// packed argument kinds (see [`statement_arg_kinds_field`]).
     pub const fn statement_size() -> usize {
-        HASH_SIZE + STATEMENT_ARG_F_LEN * BASE_PARAMS.max_statement_args
+        HASH_SIZE + STATEMENT_ARG_F_LEN * BASE_PARAMS.max_statement_args + 1
     }
 
     pub const fn pred_hash_or_wc_size() -> usize {

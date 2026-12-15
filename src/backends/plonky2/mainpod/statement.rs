@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backends::plonky2::error::{Error, Result},
     middleware::{
-        self, hash_fields, Hash, NativePredicate, Predicate, StatementArg, ToFields, ValueRef,
-        BASE_PARAMS,
+        self, hash_tagged, statement_arg_kinds_field, Hash, HashDomain, NativePredicate, Predicate,
+        StatementArg, ToFields, ValueRef, BASE_PARAMS,
     },
 };
 
@@ -34,7 +34,7 @@ impl Statement {
         }
     }
     pub fn hash(&self) -> Hash {
-        hash_fields(&self.to_fields())
+        hash_tagged(HashDomain::Statement, &self.to_fields())
     }
 }
 
@@ -48,6 +48,7 @@ impl ToFields for Statement {
                 .take(BASE_PARAMS.max_statement_args)
                 .flat_map(|arg| arg.to_fields()),
         );
+        fields.push(statement_arg_kinds_field(&self.1));
         fields
     }
 }
@@ -101,6 +102,13 @@ impl TryFrom<Statement> for middleware::Statement {
                 )))?,
             },
             Predicate::Custom(cpr) => {
+                if proper_args.len() != cpr.arg_len() {
+                    Err(Error::custom(format!(
+                        "Invalid number of arguments in custom predicate: {} != {}",
+                        proper_args.len(),
+                        cpr.arg_len()
+                    )))?;
+                }
                 let args: Vec<ValueRef> = proper_args
                     .into_iter()
                     .filter_map(|arg| match arg {
@@ -112,6 +120,13 @@ impl TryFrom<Statement> for middleware::Statement {
                 S::Custom(cpr, args)
             }
             Predicate::Intro(ir) => {
+                if proper_args.len() != ir.args_len {
+                    Err(Error::custom(format!(
+                        "Invalid number of arguments in intro predicate: {} != {}",
+                        proper_args.len(),
+                        ir.args_len
+                    )))?;
+                }
                 let args: Vec<ValueRef> = proper_args
                     .into_iter()
                     .filter_map(|arg| match arg {

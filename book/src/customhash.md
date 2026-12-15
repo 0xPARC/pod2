@@ -14,7 +14,7 @@ Custom predicates are defined in _batches_.  The definition of a custom predicat
 
 Predicate hashing is recursive: in order to hash a batch of custom predicates, we need to know IDs for all the previously-defined custom predicates it depends on.  Predicates in the same batch are referenced by their index in the batch, which avoids the circular dependency.
 
-Each predicate in the batch is serialized (as explained below) and hashed (using a zk-friendly hash -- in the case of the plonky2 backend, Poseidon).  These hashes are put in a [Merkle tree](./merkletree.md) with the predicate index as key, and its root is the _batch ID_.  Each predicate in the batch is then referenced by
+Each predicate in the batch is serialized (as explained below) and hashed (using a zk-friendly hash -- in the case of the plonky2 backend, Poseidon in the custom predicate domain, see [hashing](./backendtypes.md#hashing)).  These hashes are put in a [Merkle tree](./merkletree.md) with the predicate index as key, and its root is the _batch ID_.  Each predicate in the batch is then referenced by
 ```
 predicate_ID = (batch_ID, idx)
 ```

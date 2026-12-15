@@ -104,7 +104,7 @@ mod tests {
                     // Keys can contain emojis
                     (("🥳".into()), "party time!".into()),
                 ]))),
-                r#"{"Container":{"kind":"d--","kvs":[["!@£$%^&&*()",""],["🥳","party time!"],["    hi",{"Int":"0"}],["foo",{"Int":"123"}],["\u0000",""],["","baz"]]}}"#,
+                r#"{"Container":{"kind":"d--","kvs":[["\u0000",""],["🥳","party time!"],["    hi",{"Int":"0"}],["","baz"],["!@£$%^&&*()",""],["foo",{"Int":"123"}]]}}"#,
             ),
             (
                 Value::from(Set::new(HashSet::from(["foo".into(), "bar".into()]))),

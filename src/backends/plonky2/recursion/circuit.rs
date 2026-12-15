@@ -13,10 +13,7 @@ use plonky2::{
     self,
     field::{extension::quintic::QuinticExtension, types::Field},
     gates::{gate::GateRef, noop::NoopGate},
-    hash::{
-        hash_types::{HashOut, HashOutTarget},
-        poseidon::PoseidonHash,
-    },
+    hash::hash_types::{HashOut, HashOutTarget},
     iop::{
         target::Target,
         witness::{PartialWitness, WitnessWrite},
@@ -27,7 +24,6 @@ use plonky2::{
             CircuitConfig, CircuitData, CommonCircuitData, ProverCircuitData, VerifierCircuitData,
             VerifierCircuitTarget, VerifierOnlyCircuitData,
         },
-        config::Hasher,
         proof::{ProofWithPublicInputs, ProofWithPublicInputsTarget},
     },
     util::log2_ceil,
@@ -37,10 +33,11 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backends::plonky2::{
         basetypes::{C, D},
+        circuits::hash::hash_tagged_target,
         error::Result,
     },
     measure_gates_begin, measure_gates_end,
-    middleware::F,
+    middleware::{hash_tagged, HashDomain, F},
     timed,
 };
 
@@ -604,7 +601,7 @@ pub fn hash_verifier_data_gadget(
             .collect(),
     ]
     .concat();
-    builder.hash_n_to_hash_no_pad::<PoseidonHash>(f)
+    hash_tagged_target(builder, HashDomain::VerifierData, &f)
 }
 
 // compatible with hash_verifier_data_gadget.
@@ -619,7 +616,7 @@ pub fn hash_verifier_data(verifier_only_data: &VerifierOnlyCircuitData<C, D>) ->
             .collect(),
     ]
     .concat();
-    PoseidonHash::hash_no_pad(&f)
+    HashOut::from(hash_tagged(HashDomain::VerifierData, &f))
 }
 
 // Build an dummy empty circuit that uses common_data and make a proof from it.
