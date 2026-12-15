@@ -1101,7 +1101,7 @@ pub mod tests {
         lang::{load_module, SplitInfo},
         middleware::{
             containers::{Array, Set},
-            AnchoredKey, Signer as _, Value,
+            register_mock_deserializers, AnchoredKey, Signer as _, Value,
         },
     };
 
@@ -1347,6 +1347,7 @@ pub mod tests {
 
     #[test]
     fn public_statement_order_preserves_import_leaf_indices() {
+        register_mock_deserializers();
         let params = Params::default();
         let mut source = MainPodBuilder::new(&params, &MOCK_VD_SET);
         let imported = source.pub_op(Operation::lt(1, 2)).unwrap();
