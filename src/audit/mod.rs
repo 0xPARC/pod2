@@ -18,3 +18,7 @@ mod f007_wildcard_predicate_arity;
 mod f009_native_arith_overflow;
 mod f014_intro_statement_arg_shape;
 mod f016_replace_value_fills_padding_args;
+mod f022_arith_hash_domain_overlap;
+mod f030_ec_key_value_encodings_overlap;
+mod f031_hash_long_string_collision;
+mod f037_table_empty_string_is_none_predicate;
