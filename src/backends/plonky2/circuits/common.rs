@@ -8,7 +8,10 @@ use plonky2::{
         extension::Extendable,
         types::{Field, PrimeField64},
     },
-    hash::hash_types::{HashOut, HashOutTarget, RichField, NUM_HASH_OUT_ELTS},
+    hash::{
+        hash_types::{HashOut, HashOutTarget, RichField, NUM_HASH_OUT_ELTS},
+        poseidon::PoseidonHash,
+    },
     iop::{
         generator::{GeneratedValues, SimpleGenerator},
         target::{BoolTarget, Target},
@@ -36,11 +39,11 @@ use crate::{
         },
     },
     middleware::{
-        hash_fields, hash_tagged, CustomPredicate, CustomPredicateRef, HashDomain, NativeOperation,
+        hash_tagged, CustomPredicate, CustomPredicateRef, HashDomain, NativeOperation,
         NativePredicate, OperationType, Params, Predicate, PredicateOrWildcard,
         PredicateOrWildcardPrefix, PredicatePrefix, RawValue, StatementArg, StatementTmpl,
         StatementTmplArg, StatementTmplArgPrefix, ToFields, Value, BASE_PARAMS, EMPTY_VALUE, F,
-        HASH_SIZE, STATEMENT_ARG_F_LEN, STATEMENT_ARG_KIND_BITS, VALUE_INT_TAG, VALUE_SIZE,
+        HASH_SIZE, STATEMENT_ARG_F_LEN, VALUE_INT_TAG, VALUE_SIZE,
     },
 };
 
