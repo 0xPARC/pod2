@@ -24,6 +24,9 @@ pub mod frontend;
 pub mod lang;
 pub mod middleware;
 
+#[cfg(test)]
+mod audit;
+
 #[cfg(any(test, feature = "examples"))]
 pub mod examples;
 
