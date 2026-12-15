@@ -1292,7 +1292,7 @@ fn verify_replace_value_with_entry_circuit(
     ok
 }
 
-fn verify_transitive_eq_circuit(
+pub(crate) fn verify_transitive_eq_circuit(
     params: &Params,
     builder: &mut CircuitBuilder,
     st: &StatementTarget,
@@ -1539,7 +1539,7 @@ pub(crate) fn make_custom_statement_circuit(
 }
 
 /// Replace the blank verifier_data_hash slots in intro predicates by `vd_hash`
-pub(crate) fn normalize_statement_circuit(
+fn normalize_statement_circuit(
     params: &Params,
     builder: &mut CircuitBuilder,
     raw_st: &StatementTarget,

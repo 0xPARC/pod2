@@ -33,12 +33,22 @@
 
 use std::collections::HashSet;
 
+use plonky2::{
+    iop::witness::{PartialWitness, WitnessWrite},
+    plonk::{circuit_builder::CircuitBuilder, circuit_data::CircuitConfig},
+};
+
 use crate::{
-    backends::plonky2::mainpod::{self, Prover},
+    backends::plonky2::{
+        basetypes::{C, F},
+        circuits::{common::CircuitBuilderPod, mainpod::verify_transitive_eq_circuit},
+        mainpod::{self, Prover},
+        Result,
+    },
     frontend::{self, MainPodBuilder, SerializedMainPod},
     middleware::{
-        containers::Set, CustomPredicateRef, Params, Predicate, Statement, StatementArg, Value,
-        ValueRef, EMPTY_VALUE,
+        containers::Set, CustomPredicateRef, Hash, NativeOperation, OperationType, Params,
+        Predicate, Statement, StatementArg, ToFields, Value, ValueRef, EMPTY_VALUE,
     },
 };
 
@@ -103,4 +113,62 @@ fn poc_statement_arg_none_empty_literal_malleability() {
         cpr,
         vec![ValueRef::Literal(Value::from(5))]
     )));
+}
+
+/// PoC: the same conflation between an anchored key and a literal.  `Key(r, 0)` and `Literal(r)`
+/// have the same 8 elements, so a `TransitiveEqualFromStatements` that only compares the elements
+/// derives `Equal(1, 2)` from `Equal(1, Key(r, 0))` and `Equal(r, 2)`.
+///
+/// `Key(r, 0)` has no middleware representation, so its targets are set by hand.  This checks the
+/// comparison in isolation: the other operations reject references with a zero key.
+#[test]
+#[should_panic(expected = "Key(r, 0) is accepted as Literal(r)")]
+fn poc_transitive_eq_zero_key_literal_conflation() {
+    let r = Value::from(Hash([F(5), F(6), F(7), F(8)]));
+    // With `is_key`, the second arg of the first statement is `Key(r, 0)` instead of `Literal(r)`
+    let transitive_eq = |is_key: bool| -> Result<()> {
+        let params = Params::default();
+        let mut builder = CircuitBuilder::new(CircuitConfig::standard_recursion_config());
+        let st_target = builder.add_virtual_statement(false);
+        let op_type_target = builder.add_virtual_operation_type();
+        let op_args_target = [
+            builder.add_virtual_statement(false),
+            builder.add_virtual_statement(false),
+        ];
+        let ok = verify_transitive_eq_circuit(
+            &params,
+            &mut builder,
+            &st_target,
+            &op_type_target,
+            &op_args_target,
+        );
+        builder.assert_one(ok.target);
+
+        let mut pw = PartialWitness::<F>::new();
+        st_target.set_targets(&mut pw, &Statement::equal(1, 2).into())?;
+        op_type_target.set_targets(
+            &mut pw,
+            &OperationType::Native(NativeOperation::TransitiveEqualFromStatements),
+        )?;
+        op_args_target[1].set_targets(&mut pw, &Statement::equal(r.clone(), 2).into())?;
+        let st0 = mainpod::Statement::from(Statement::equal(1, r.clone()));
+        pw.set_hash_target(
+            *op_args_target[0].pred_hash(),
+            st0.predicate().hash().into(),
+        )?;
+        for (i, target) in op_args_target[0].args.iter().enumerate() {
+            let arg = st0.1.get(i).cloned().unwrap_or(StatementArg::None);
+            pw.set_target_arr(&target.elements, &arg.to_fields())?;
+            pw.set_bool_target(target.kind.present, !arg.is_none())?;
+            pw.set_bool_target(target.kind.key, is_key && i == 1)?;
+        }
+        let data = builder.build::<C>();
+        let proof = data.prove(pw)?;
+        Ok(data.verify(proof)?)
+    };
+
+    // Control: the chain through `Literal(r)` is valid.
+    transitive_eq(false).expect("valid transitive equality");
+
+    transitive_eq(true).expect("Key(r, 0) is accepted as Literal(r)");
 }

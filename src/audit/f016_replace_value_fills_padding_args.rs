@@ -21,13 +21,13 @@
 //! `P(a, b, d["e"])`), and up to all 5 slots. The statement's hash changes, so it doesn't
 //! collide with any honest statement. It only matches a template that expects an anchored key in
 //! a slot past the predicate's arity, which a literal-predicate template never does (the
-//! compiler pads with `None`). With a wildcard-predicate template (audit1 f07, no arity check),
-//! `?P(?a, ?b, ?d["e"])` can be met by a 2-arg statement. That is the f07 arity gap again, with
+//! compiler pads with `None`). With a wildcard-predicate template (finding 7, no arity check),
+//! `?P(?a, ?b, ?d["e"])` can be met by a 2-arg statement. That is the finding 7 arity gap again, with
 //! the extra arg bound to an anchored key whose value is 0, consistent with the circuit treating
-//! `P(a, b)` as `P(a, b, 0)` (audit1 f06).
+//! `P(a, b)` as `P(a, b, 0)` (finding 6).
 //!
-//! Root cause: `None` and `Literal(0)` share an encoding (f06). This is a new consumer of that
-//! conflation, not covered by f06/f07's PoCs.
+//! Root cause: `None` and `Literal(0)` share an encoding (finding 6). This is a new consumer of that
+//! conflation, not covered by the PoCs of findings 6 and 7.
 //!
 //! **Digital Objects:** not affected in practice. DO only accepts `TxFinalized` with exactly 4
 //! args, rebuilt locally; txlib's wildcard template `guard(new, state_header, chain_start,
@@ -39,7 +39,7 @@
 //! In `verify_replace_value_with_entry_circuit`, require the entry op-arg to be `None` for every
 //! slot where `st_in`'s arg is `StatementArg::None`, or more simply: require `entry.pred_is_none`
 //! wherever `arg_in` is all zeros. A proper fix is an explicit arity / "arg present" encoding
-//! (the f06/f07 fix). Changing the circuit means regenerating the vd set.
+//! (the fix of findings 6 and 7). Changing the circuit means regenerating the vd set.
 
 use std::{collections::HashSet, iter};
 

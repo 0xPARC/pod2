@@ -11,7 +11,7 @@ use super::*;
 use crate::{
     backends::plonky2::{
         basetypes::{C, D},
-        circuits::common::{tests::I64_TEST_PAIRS, IndexTarget},
+        circuits::common::{tests::I64_TEST_PAIRS, IndexTarget, InputPodEntryTarget},
         mainpod::{
             extract_custom_predicate_verifications, extract_custom_predicates, OperationArg,
             OperationAux, Size,
@@ -25,9 +25,9 @@ use crate::{
     dict,
     frontend::{self, literal, CustomPredicateBatchBuilder, StatementTmplBuilder},
     middleware::{
-        self, hash_values, AnchoredKey, Hash, Key, OperationType, Predicate, PredicateOrWildcard,
-        RawValue, Statement, StatementArg, StatementTmpl, StatementTmplArg, ToFields, ValueRef,
-        Wildcard, BASE_PARAMS, EMPTY_VALUE,
+        self, containers::Array, hash_values, AnchoredKey, Hash, Key, OperationType, Predicate,
+        PredicateOrWildcard, RawValue, Statement, StatementArg, StatementTmpl, StatementTmplArg,
+        ToFields, ValueRef, Wildcard, BASE_PARAMS, EMPTY_VALUE,
     },
 };
 
@@ -63,6 +63,66 @@ impl Aux {
             merkle_transition_proofs: vec![v],
             ..Default::default()
         }
+    }
+}
+
+/// One statement opened from one input pod through `build_input_statement_region_circuit`, the
+/// circuit that the MainPod uses for it.  The pod's statements root, its verifier data hash and
+/// the raw statement are free witnesses, as they are for a prover who writes an intro circuit.
+pub(crate) struct OpenedInputStatement {
+    pod: InputPodEntryTarget,
+    open: OpenInputStatementTarget,
+    /// The statement as it enters the statement table.
+    pub(crate) statement: StatementTarget,
+}
+
+impl OpenedInputStatement {
+    pub(crate) fn new(builder: &mut CircuitBuilder<F, D>) -> Self {
+        let params = Params {
+            max_input_pods: 1,
+            max_open_input_statement_ops: 1,
+            ..Default::default()
+        };
+        let pod = InputPodEntryTarget {
+            sts_root: builder.add_virtual_hash(),
+            vd_hash: builder.add_virtual_hash(),
+            is_main: builder.add_virtual_bool_target_safe(),
+        };
+        let open = OpenInputStatementTarget::new_virtual(builder);
+        let rows = build_input_statement_region_circuit(
+            &params,
+            builder,
+            std::slice::from_ref(&pod),
+            std::slice::from_ref(&open),
+        );
+        let statement = rows[0].statement.clone();
+        Self {
+            pod,
+            open,
+            statement,
+        }
+    }
+
+    /// The pod has `raw` as its only public statement.
+    pub(crate) fn set_targets(
+        &self,
+        pw: &mut PartialWitness<F>,
+        is_main: bool,
+        vd_hash: Hash,
+        raw: &mainpod::Statement,
+    ) -> Result<()> {
+        let sts = Array::new(vec![Value::from(raw.hash())]);
+        let (_, proof) = sts.prove(0).expect("index 0 exists");
+        pw.set_hash_target(self.pod.sts_root, HashOut::from(sts.commitment()))?;
+        pw.set_hash_target(self.pod.vd_hash, HashOut::from(vd_hash))?;
+        pw.set_bool_target(self.pod.is_main, is_main)?;
+        pw.set_target(self.open.input_pod_table_index, F::ZERO)?;
+        pw.set_target(self.open.st_index, F::ZERO)?;
+        for (i, target) in self.open.proof_siblings.iter().enumerate() {
+            let sibling = proof.siblings.get(i).unwrap_or(&EMPTY_HASH);
+            pw.set_hash_target(*target, HashOut::from(*sibling))?;
+        }
+        self.open.raw_statement.set_targets(pw, raw)
     }
 }
 
