@@ -32,7 +32,7 @@ use crate::{
 };
 
 #[derive(Default)]
-struct Aux {
+pub(crate) struct Aux {
     merkle_proofs: Vec<MerkleClaimAndProof>,
     secret_keys: Vec<SecretKey>,
     signed_bys: Vec<SignedBy>,
@@ -66,7 +66,7 @@ impl Aux {
     }
 }
 
-fn operation_verify(
+pub(crate) fn operation_verify(
     st: mainpod::Statement,
     op: mainpod::Operation,
     prev_statements: Vec<mainpod::Statement>,
