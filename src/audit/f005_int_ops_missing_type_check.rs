@@ -67,9 +67,9 @@ fn none3() -> (Statement, Statement, Statement) {
 }
 
 /// A raw value that is not an Int: elements 2 and 3 are arbitrary.
-fn non_int_three() -> RawValue {
+fn non_int(v: u64) -> RawValue {
     RawValue([
-        GoldilocksField::from_canonical_u64(3),
+        GoldilocksField::from_canonical_u64(v),
         GoldilocksField::ZERO,
         GoldilocksField::from_canonical_u64(123),
         GoldilocksField::from_canonical_u64(456),
@@ -121,11 +121,7 @@ fn poc_max_accepts_noncanonical_low_limb() {
     .unwrap()
 }
 
-/// PoC: `Sum(a, 4, 7)` where `a = [3, 0, 123, 456]` is not an Int.
-#[test]
-#[should_panic(expected = "was set twice with different values")]
-fn poc_sum_accepts_non_int_operand() {
-    let st = Statement::sum(non_int_three(), 4, 7);
+fn poc_sum_accepts_non_int_operand(st: Statement) {
     let (a, b, c) = none3();
     assert!(!native_ok(
         middleware::Operation::SumFromEntries(a, b, c),
@@ -140,11 +136,25 @@ fn poc_sum_accepts_non_int_operand() {
     .unwrap()
 }
 
-/// PoC: `Product(a, 2, 6)` where `a = [3, 0, 123, 456]` is not an Int.
+/// PoC: `Sum(a, 4, 7)` where `a = [3, 0, 123, 456]` is not an Int.
 #[test]
 #[should_panic(expected = "was set twice with different values")]
-fn poc_product_accepts_non_int_operand() {
-    let st = Statement::product(non_int_three(), 2, 6);
+fn poc_sum_accepts_non_int_operand_a() {
+    poc_sum_accepts_non_int_operand(Statement::sum(non_int(3), 4, 7))
+}
+// The following two tests were added after the fix as extra regression tests
+#[test]
+#[should_panic(expected = "was set twice with different values")]
+fn poc_sum_accepts_non_int_operand_b() {
+    poc_sum_accepts_non_int_operand(Statement::sum(3, non_int(4), 7))
+}
+#[test]
+#[should_panic(expected = "was set twice with different values")]
+fn poc_sum_accepts_non_int_operand_c() {
+    poc_sum_accepts_non_int_operand(Statement::sum(3, 4, non_int(7)))
+}
+
+fn poc_product_accepts_non_int_operand(st: Statement) {
     let (a, b, c) = none3();
     assert!(!native_ok(
         middleware::Operation::ProductFromEntries(a, b, c),
@@ -157,4 +167,22 @@ fn poc_product_accepts_non_int_operand() {
         Aux::default(),
     )
     .unwrap()
+}
+
+/// PoC: `Product(a, 2, 6)` where `a = [3, 0, 123, 456]` is not an Int.
+#[test]
+#[should_panic(expected = "was set twice with different values")]
+fn poc_product_accepts_non_int_operand_a() {
+    poc_product_accepts_non_int_operand(Statement::product(non_int(3), 2, 6))
+}
+// The following two tests were added after the fix as extra regression tests
+#[test]
+#[should_panic(expected = "was set twice with different values")]
+fn poc_product_accepts_non_int_operand_b() {
+    poc_product_accepts_non_int_operand(Statement::product(3, non_int(2), 6))
+}
+#[test]
+#[should_panic(expected = "was set twice with different values")]
+fn poc_product_accepts_non_int_operand_c() {
+    poc_product_accepts_non_int_operand(Statement::product(3, 2, non_int(6)))
 }
