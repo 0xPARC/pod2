@@ -1239,7 +1239,8 @@ fn verify_max_from_entries_circuit(
     // Range check
     builder.assert_i64(value1);
     builder.assert_i64(value2);
-    builder.assert_i64(value3);
+    // The constraints force `value3 == value1 OR value3 == value1`, so if value1 is i64 and value2
+    // is i64, then value3 must be i64 because the equality checks the 4 elements in the value.
 
     // Check that value3 is equal to one of the other two
     // values.
