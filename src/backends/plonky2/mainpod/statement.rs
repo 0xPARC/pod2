@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backends::plonky2::error::{Error, Result},
     middleware::{
-        self, hash_fields, hash_tagged, statement_arg_kinds_field, Hash, HashDomain,
-        NativePredicate, Predicate, StatementArg, ToFields, ValueRef, BASE_PARAMS,
+        self, hash_tagged, statement_arg_kinds_field, Hash, HashDomain, NativePredicate, Predicate,
+        StatementArg, ToFields, ValueRef, BASE_PARAMS,
     },
 };
 

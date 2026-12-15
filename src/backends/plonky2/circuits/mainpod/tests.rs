@@ -27,7 +27,7 @@ use crate::{
     middleware::{
         self, containers::Array, hash_values, AnchoredKey, Hash, Key, OperationType, Predicate,
         PredicateOrWildcard, RawValue, Statement, StatementArg, StatementTmpl, StatementTmplArg,
-        ToFields, ValueRef, Wildcard, BASE_PARAMS, EMPTY_VALUE,
+        ValueRef, Wildcard, BASE_PARAMS, EMPTY_VALUE,
     },
 };
 
