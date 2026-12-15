@@ -29,4 +29,4 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - name: Check lints with clippy
-        run: cargo clippy --locked --tests --examples
+        run: cargo clippy --locked --tests --examples --features mock
