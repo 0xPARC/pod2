@@ -66,7 +66,7 @@ impl Aux {
     }
 }
 
-fn operation_verify(
+pub(crate) fn operation_verify(
     st: mainpod::Statement,
     op: mainpod::Operation,
     prev_statements: Vec<mainpod::Statement>,
