@@ -179,6 +179,11 @@ impl Pod for EmptyPod {
 
         let public_inputs = public_inputs(sts_root, self.vd_set.root(), false);
         let standard_empty_pod_verifier_data = cache_get_standard_empty_pod_verifier_circuit_data();
+        if self.verifier_only.0 != standard_empty_pod_verifier_data.verifier_only {
+            return Err(Error::custom(
+                "verifier_only data doesn't match the expected EmptyPod verifier data".to_string(),
+            ));
+        }
         standard_empty_pod_verifier_data
             .verify(ProofWithPublicInputs {
                 proof: self.proof.clone(),

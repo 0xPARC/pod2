@@ -1091,6 +1091,8 @@ impl<T: Any + Eq> EqualsAny for T {
 /// recursive.
 pub trait Pod: fmt::Debug + DynClone + Sync + Send + Any + EqualsAny {
     fn params(&self) -> &Params;
+    /// Before calling this method, validate the params via `Pod::params()` and the verifier data
+    /// set via `Pod::vd_set()`.
     fn verify(&self) -> Result<(), BackendError>;
     /// Overwrite this method to return true in a mock pod to skip plonky2 verification
     fn is_mock(&self) -> bool {

@@ -12,5 +12,6 @@
 //! explains the state of the project before the fix was applied.
 
 mod f001_mock_pod_forgery;
+mod f002_verifier_data_not_bound;
 mod f005_int_ops_missing_type_check;
 mod f009_native_arith_overflow;
