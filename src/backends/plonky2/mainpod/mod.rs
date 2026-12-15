@@ -20,7 +20,6 @@ use crate::{
         emptypod::EmptyPod,
         error::{Error, Result},
         hash_common_data,
-        mock::emptypod::MockEmptyPod,
         primitives::{
             ec::{
                 curve::Point as PublicKey,
@@ -46,26 +45,27 @@ use crate::{
     timed,
 };
 
-pub fn process_public_statements(
+pub fn process_public_statements<'a>(
     params: &Params,
-    inputs: &MainPodInputs,
+    extend_pod0_pub_statements: bool,
+    input_pods: &'a [&'a dyn Pod],
     statements_is_pub: &[bool],
     statements: &[Statement],
 ) -> Result<(Array, Vec<MerkleTreeStateTransitionProof>, Vec<Statement>)> {
     // Build the public statements tree
-    let (init_sts, init_sts_mt): (Vec<Statement>, Array) = if inputs.extend_pod0_pub_statements {
-        if !inputs.pods[0].is_main() {
+    let (init_sts, init_sts_mt): (Vec<Statement>, Array) = if extend_pod0_pub_statements {
+        if !input_pods[0].is_main() {
             return Err(Error::custom(
                 "inherit public statements not allowed with intro pod",
             ));
         }
         (
-            inputs.pods[0]
+            input_pods[0]
                 .pub_statements()
                 .iter()
                 .map(|st| st.clone().into())
                 .collect(),
-            inputs.pods[0].pub_raw_statements_mt(),
+            input_pods[0].pub_raw_statements_mt(),
         )
     } else {
         (Vec::new(), Array::new(Vec::new()))
@@ -547,9 +547,9 @@ impl MainPodProver for Prover {
         // Pad input recursive pods with empty pods if necessary
         let empty_pod = if inputs.pods.len() == params.max_input_pods {
             // We don't need padding so we skip creating an EmptyPod
-            MockEmptyPod::new_boxed(params, inputs.vd_set.clone())
+            None
         } else {
-            EmptyPod::new_boxed(inputs.vd_set.clone())
+            Some(EmptyPod::new_boxed(inputs.vd_set.clone()))
         };
         for pod in inputs.pods {
             assert!(pod.statements_root() != EMPTY_MT_ROOT);
@@ -559,7 +559,9 @@ impl MainPodProver for Prover {
                 .pods
                 .iter()
                 .copied()
-                .chain(iter::repeat(&*empty_pod))
+                .chain(iter::repeat_with(|| {
+                    empty_pod.as_deref().expect("padding requires an EmptyPod")
+                }))
                 .take(params.max_input_pods)
                 .collect_vec(),
             ..inputs
@@ -623,8 +625,13 @@ impl MainPodProver for Prover {
         let operations =
             process_statements_operations(params, &statements, &aux_list, &partitioned)?;
 
-        let (pub_sts_mt, sts_mt_proofs, pub_sts) =
-            process_public_statements(params, &inputs, &statements_is_pub, &statements)?;
+        let (pub_sts_mt, sts_mt_proofs, pub_sts) = process_public_statements(
+            params,
+            inputs.extend_pod0_pub_statements,
+            inputs.pods,
+            &statements_is_pub,
+            &statements,
+        )?;
 
         let common_hash: String = cache_get_rec_main_pod_common_hash(params).clone();
         let proofs = inputs
@@ -838,9 +845,19 @@ impl Pod for MainPod {
         // Note that `public_statements_mt` is built from `public_statements` during deserialize
         let statements_root = self.public_statements_mt.commitment();
 
+        // 1, 3, 4, 5 verification via the zkSNARK proof
+        let rec_main_pod_verifier_circuit_data =
+            &*cache_get_rec_main_pod_verifier_circuit_data(&self.params);
+        if self.verifier_only != rec_main_pod_verifier_circuit_data.verifier_only {
+            return Err(Error::custom(
+                "verifier_only data doesn't match the expected data given the MainPod params"
+                    .to_string(),
+            ));
+        }
+
         // 7. verifier_data_hash is in the VDSet
-        let verifier_data = self.verifier_data();
-        let verifier_data_hash = hash_verifier_data(&verifier_data);
+        let verifier_data = &rec_main_pod_verifier_circuit_data.verifier_only;
+        let verifier_data_hash = hash_verifier_data(verifier_data);
         if !self.vd_set.contains(verifier_data_hash) {
             return Err(Error::custom(format!(
                 "vds_root in input recursive pod not in the set: {} not in {}",
@@ -849,9 +866,6 @@ impl Pod for MainPod {
             )));
         }
 
-        // 1, 3, 4, 5 verification via the zkSNARK proof
-        let rec_main_pod_verifier_circuit_data =
-            &*cache_get_rec_main_pod_verifier_circuit_data(&self.params);
         let public_inputs = public_inputs(statements_root, self.vd_set.root(), true);
         rec_main_pod_verifier_circuit_data
             .verify(ProofWithPublicInputs {

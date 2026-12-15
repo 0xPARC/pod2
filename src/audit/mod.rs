@@ -11,7 +11,10 @@
 //! into a regression test.  The docstring of each finding is kept as original and it explains the
 //! state of the project before the fix was applied.
 
+mod f001_mock_pod_forgery;
+mod f002_verifier_data_not_bound;
 mod f006_statement_reencoding;
 mod f007_wildcard_predicate_arity;
+mod f009_native_arith_overflow;
 mod f014_intro_statement_arg_shape;
 mod f016_replace_value_fills_padding_args;
