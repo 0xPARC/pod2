@@ -8,7 +8,7 @@
 //!
 //! Once a finding is fixed, its PoC test is kept unchanged and marked `#[should_panic(expected =
 //! "<the PoC's final expect message>")]`, which shows how the exploit no longer works and turns
-//! the it into a regression test.  The docstring of each finding is keept as original and it
+//! the it into a regression test.  The docstring of each finding is kept as original and it
 //! explains the state of the project before the fix was applied.
 
 mod f001_mock_pod_forgery;
