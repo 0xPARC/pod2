@@ -121,6 +121,7 @@ fn poc_native_check_panics_on_out_of_range_wildcard() {
 
 /// PoC 10c: deserializing a batch whose predicate has 6 statements panics.
 #[test]
+#[should_panic(expected = "expected panic")]
 fn poc_batch_deserialize_panics_on_too_many_statements() {
     let params = Params::default();
     let pred = CustomPredicate::and(
