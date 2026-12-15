@@ -13,3 +13,4 @@
 
 mod f001_mock_pod_forgery;
 mod f005_int_ops_missing_type_check;
+mod f009_native_arith_overflow;
