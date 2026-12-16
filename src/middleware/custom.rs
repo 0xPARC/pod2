@@ -207,6 +207,63 @@ impl StatementTmpl {
     pub fn args(&self) -> &[StatementTmplArg] {
         &self.args
     }
+    /// Check limits that the statement template depends on (`BASE_PARAMS`)
+    pub fn check_base_limits(&self, batch_size: Option<usize>) -> Result<()> {
+        if self.args.len() > Params::max_statement_args() {
+            return Err(Error::max_length(
+                "statement_template.args.len".to_string(),
+                self.args.len(),
+                Params::max_statement_args(),
+            ));
+        }
+        let batch_size = batch_size.unwrap_or(usize::MAX);
+        let mut wcs = Vec::new();
+        match &self.pred_or_wc {
+            PredicateOrWildcard::Wildcard(wc) => wcs.push(wc.index),
+            PredicateOrWildcard::Predicate(Predicate::BatchSelf(i)) => {
+                if *i >= batch_size {
+                    return Err(Error::max_length(
+                        "batch_self.index".to_string(),
+                        *i,
+                        batch_size,
+                    ));
+                }
+            }
+            PredicateOrWildcard::Predicate(Predicate::Custom(_cpr)) => {
+                // TODO: Validate custom predicate index
+                // TODO: Recursively validate the custom predicate?
+            }
+            _ => {}
+        }
+        for arg in &self.args {
+            match arg {
+                StatementTmplArg::Wildcard(wc) => wcs.push(wc.index),
+                StatementTmplArg::AnchoredKey(wc, _) => wcs.push(wc.index),
+                StatementTmplArg::SelfPredicateHash(i) => {
+                    if *i >= batch_size {
+                        return Err(Error::max_length(
+                            "batch_self.index".to_string(),
+                            *i,
+                            batch_size,
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for wc_index in wcs {
+            // Limit wildcard indices over an arbitrary large number to protect against goldilocks
+            // aliasing
+            if wc_index >= 0x8000 {
+                return Err(Error::max_length(
+                    "wildcard.index".to_string(),
+                    wc_index,
+                    0x8000,
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Display for StatementTmpl {
@@ -302,7 +359,7 @@ impl CustomPredicate {
     }
 
     /// Check limits that the batch encoding depends on (`BASE_PARAMS`)
-    pub fn check_base_limits(&self) -> Result<()> {
+    pub fn check_base_limits(&self, batch_size: Option<usize>) -> Result<()> {
         if self.statements.len() > Params::max_custom_predicate_arity() {
             return Err(Error::max_length(
                 "statements.len".to_string(),
@@ -318,13 +375,7 @@ impl CustomPredicate {
             ));
         }
         for st in &self.statements {
-            if st.args.len() > Params::max_statement_args() {
-                return Err(Error::max_length(
-                    "statement_template.args.len".to_string(),
-                    st.args.len(),
-                    Params::max_statement_args(),
-                ));
-            }
+            st.check_base_limits(batch_size)?;
         }
         Ok(())
     }
@@ -353,6 +404,18 @@ impl CustomPredicate {
             ));
         }
         for st in &statements {
+            if let PredicateOrWildcard::Wildcard(wc) = &st.pred_or_wc {
+                if wc.index >= params.max_custom_predicate_wildcards {
+                    return Err(Error::max_length(
+                        "wildcard index in predicate".to_string(),
+                        wc.index,
+                        params
+                            .max_custom_predicate_wildcards
+                            .checked_sub(1)
+                            .unwrap_or(0),
+                    ));
+                }
+            }
             for arg in &st.args {
                 if let Some(wc) = match arg {
                     StatementTmplArg::Wildcard(wc) => Some(wc),
@@ -363,7 +426,10 @@ impl CustomPredicate {
                         return Err(Error::max_length(
                             "wildcard index in template argument".to_string(),
                             wc.index,
-                            params.max_custom_predicate_wildcards - 1,
+                            params
+                                .max_custom_predicate_wildcards
+                                .checked_sub(1)
+                                .unwrap_or(0),
                         ));
                     }
                 }
@@ -376,7 +442,7 @@ impl CustomPredicate {
             args_len,
             wildcard_names,
         };
-        cp.check_base_limits()?;
+        cp.check_base_limits(None)?;
         Ok(cp)
     }
     pub fn pad_statement_tmpl(&self) -> StatementTmpl {
@@ -536,7 +602,7 @@ impl<'de> Deserialize<'de> for CustomPredicateBatchData {
             Aux::Opaque { id } => Self::new_opaque(id),
             Aux::Full { predicates } => {
                 for pred in &predicates {
-                    pred.check_base_limits()
+                    pred.check_base_limits(Some(predicates.len()))
                         .map_err(|e| D::Error::custom(format!("invalid predicate {e}")))?
                 }
                 Self::new_full(predicates)
