@@ -216,7 +216,7 @@ impl StatementTmpl {
                 Params::max_statement_args(),
             ));
         }
-        let batch_size = batch_size.unwrap_or(usize::MAX);
+        let batch_size = batch_size.unwrap_or(Params::max_custom_batch_size());
         let mut wcs = Vec::new();
         match &self.pred_or_wc {
             PredicateOrWildcard::Wildcard(wc) => wcs.push(wc.index),
