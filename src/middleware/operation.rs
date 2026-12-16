@@ -682,7 +682,7 @@ fn wc_check_or_set(v: Value, wc: &Wildcard, wildcard_map: &mut [Option<Value>]) 
         return Err(Error::max_length(
             "wildcard index in template argument".to_string(),
             wc.index,
-            wildcard_map.len().checked_sub(1).unwrap_or(0),
+            wildcard_map.len().saturating_sub(1),
         ));
     }
     if let Some(prev) = &wildcard_map[wc.index] {
