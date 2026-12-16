@@ -224,10 +224,6 @@ impl StatementArgTarget {
         Self::new(*dict, *key, kind)
     }
 
-    pub fn wildcard_literal(builder: &mut CircuitBuilder, value: &ValueTarget) -> Self {
-        Self::literal(builder, value)
-    }
-
     /// StatementArgTarget to ValueTarget coercion. Make sure to check
     /// that the arg is a value using the `statement_arg_is_value` method
     /// first!
