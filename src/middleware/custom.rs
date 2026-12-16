@@ -239,14 +239,13 @@ impl StatementTmpl {
             match arg {
                 StatementTmplArg::Wildcard(wc) => wcs.push(wc.index),
                 StatementTmplArg::AnchoredKey(wc, _) => wcs.push(wc.index),
-                StatementTmplArg::SelfPredicateHash(i)
-                    if *i >= batch_size => {
-                        return Err(Error::max_length(
-                            "batch_self.index".to_string(),
-                            *i,
-                            batch_size,
-                        ));
-                    }
+                StatementTmplArg::SelfPredicateHash(i) if *i >= batch_size => {
+                    return Err(Error::max_length(
+                        "batch_self.index".to_string(),
+                        *i,
+                        batch_size,
+                    ));
+                }
                 _ => {}
             }
         }
@@ -408,8 +407,7 @@ impl CustomPredicate {
                     return Err(Error::max_length(
                         "wildcard index in predicate".to_string(),
                         wc.index,
-                        params
-                            .max_custom_predicate_wildcards.saturating_sub(1),
+                        params.max_custom_predicate_wildcards.saturating_sub(1),
                     ));
                 }
             }
@@ -423,8 +421,7 @@ impl CustomPredicate {
                         return Err(Error::max_length(
                             "wildcard index in template argument".to_string(),
                             wc.index,
-                            params
-                                .max_custom_predicate_wildcards.saturating_sub(1),
+                            params.max_custom_predicate_wildcards.saturating_sub(1),
                         ));
                     }
                 }
