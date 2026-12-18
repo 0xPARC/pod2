@@ -13,6 +13,10 @@ use crate::{
     },
 };
 
+/// A large max value for wildcard index validation.  It's large enough that it fits our needs, and
+/// small enough to guarantee no goldilocks aliasing.
+const MAX_WILDCARD_INDEX: usize = 0x8000;
+
 #[derive(Clone, Debug, PartialEq, Eq, std::hash::Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Wildcard {
     pub name: String,
@@ -230,8 +234,8 @@ impl StatementTmpl {
                 }
             }
             PredicateOrWildcard::Predicate(Predicate::Custom(_cpr)) => {
-                // TODO: Validate custom predicate index
-                // TODO: Recursively validate the custom predicate?
+                // TODO: Validate custom predicate index: item 5 of
+                // https://github.com/0xPARC/pod2/issues/589
             }
             _ => {}
         }
@@ -241,7 +245,7 @@ impl StatementTmpl {
                 StatementTmplArg::AnchoredKey(wc, _) => wcs.push(wc.index),
                 StatementTmplArg::SelfPredicateHash(i) if *i >= batch_size => {
                     return Err(Error::max_length(
-                        "batch_self.index".to_string(),
+                        "self_predicate_hash.index".to_string(),
                         *i,
                         batch_size,
                     ));
@@ -250,13 +254,11 @@ impl StatementTmpl {
             }
         }
         for wc_index in wcs {
-            // Limit wildcard indices over an arbitrary large number to protect against goldilocks
-            // aliasing
-            if wc_index >= 0x8000 {
+            if wc_index >= MAX_WILDCARD_INDEX {
                 return Err(Error::max_length(
                     "wildcard.index".to_string(),
                     wc_index,
-                    0x8000,
+                    MAX_WILDCARD_INDEX,
                 ));
             }
         }
