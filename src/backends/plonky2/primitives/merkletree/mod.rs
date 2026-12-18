@@ -480,7 +480,7 @@ pub fn verify_state_transition(proof: &MerkleTreeStateTransitionProof) -> Result
                         None => return Err(Error::max_depth()),
                     };
 
-                if divergence_lvl != new_siblings.len() - 1 {
+                if Some(divergence_lvl) != new_siblings.len().checked_sub(1) {
                     return Err(Error::state_transition_fail(
                         "paths divergence does not match".to_string(),
                     ));

@@ -16,5 +16,6 @@ mod f002_verifier_data_not_bound;
 mod f006_statement_reencoding;
 mod f007_wildcard_predicate_arity;
 mod f009_native_arith_overflow;
+mod f010_native_panics;
 mod f014_intro_statement_arg_shape;
 mod f016_replace_value_fills_padding_args;
